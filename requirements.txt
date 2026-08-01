@@ -1,0 +1,15 @@
+PyQt6
+easyocr
+ultralytics
+huggingface_hub
+hf_xet
+numpy
+opencv-python
+pillow
+manga-ocr
+google-generativeai
+openai
+deep-translator
+translators
+transformers
+sentencepiece
