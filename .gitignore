@@ -1,0 +1,61 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+
+# Virtual environments
+.venv/
+venv/
+env/
+myenv/
+
+# Build artifacts
+build/
+dist/
+*.spec
+*.egg-info/
+*.egg
+
+# IDE / editor
+.vscode/
+.idea/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Runtime data and local state
+resources/cache/
+resources/models/
+resources/fonts/
+*.log
+_context_memory.json
+
+# Large generated content / media
+*.jpg
+*.jpeg
+*.png
+*.gif
+*.bmp
+*.mp4
+*.pdf
+*.zip
+*.rar
+*.7z
+
+# Reference/demo folders that should not be pushed with the main repo
+comic-text-detector/
+ComiQ/
+manga-image-translator/
+Sample/
+web_reader/
+~/
+
+# Sensitive environment files
+.env
+.env.*
+*.env
+
+# Local notebooks checkpoints
+.ipynb_checkpoints/
