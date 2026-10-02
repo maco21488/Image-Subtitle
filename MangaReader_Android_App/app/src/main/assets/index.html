@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#0f172a" />
+    <title>MangaReader Android</title>
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="toolbar" class="toolbar-overlay">
+        <header class="topbar">
+          <div class="toolbar-primary">
+            <button id="openFolderBtn" class="action-btn primary">Mở dự án</button>
+            <button id="openArchiveBtn" class="action-btn" type="button">Mở file nén</button>
+            <button id="loadJsonBtn" class="action-btn" type="button">Tải JSON</button>
+          </div>
+
+          <div class="mode-group" aria-label="Display modes">
+            <button class="mode-btn active" data-mode="0" type="button">Ảnh</button>
+            <button class="mode-btn" data-mode="1" type="button">Văn bản</button>
+            <button class="mode-btn" data-mode="2" type="button">Dịch 1</button>
+            <button class="mode-btn" data-mode="3" type="button">Dịch 2</button>
+          </div>
+
+          <div class="toolbar-secondary">
+            <button id="editModeBtn" class="action-btn" type="button">Chỉnh sửa</button>
+            <button id="findBtn" class="action-btn" type="button">Tìm/Thay</button>
+            <button id="saveBtn" class="action-btn accent" type="button">Lưu</button>
+          </div>
+        </header>
+
+        <div class="zoom-bar">
+          <button id="fitWidthBtn" class="mini-btn" type="button">Vừa chiều ngang</button>
+          <button id="fontSizeDownBtn" class="mini-btn" type="button" title="Giảm cỡ chữ">A-</button>
+          <button id="fontSizeUpBtn" class="mini-btn" type="button" title="Tăng cỡ chữ">A+</button>
+        </div>
+
+        <div class="layout-bar">
+          <div class="layout-group" aria-label="Reading mode">
+            <button class="layout-btn active" data-reading-mode="webtoon" type="button">Webtoon</button>
+            <button class="layout-btn" data-reading-mode="manga" type="button">Từng trang</button>
+          </div>
+          <div class="layout-group" aria-label="Rotation lock">
+            <button id="rotationLockBtn" class="layout-btn" type="button">🔓 Xoay tự do</button>
+          </div>
+        </div>
+
+        <div id="mangaNav" class="manga-nav">
+          <button id="prevPageBtn" class="action-btn" type="button">‹ Trang trước</button>
+          <span id="mangaPageLabel">0 / 0</span>
+          <button id="nextPageBtn" class="action-btn" type="button">Trang sau ›</button>
+        </div>
+
+        <div id="statusBar" class="status-bar">Sẵn sàng</div>
+      </div>
+
+      <main id="pageContainer" class="page-container" aria-live="polite"></main>
+    </div>
+
+    <input id="folderPicker" type="file" webkitdirectory directory multiple hidden />
+
+    <div id="archiveModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="archiveModalTitle">
+      <div class="modal-panel small">
+        <div class="modal-header"><h2 id="archiveModalTitle">Chọn truyện</h2></div>
+        <label>File nén<select id="archiveSelect"></select></label>
+        <div class="modal-footer">
+          <button id="openPlainFolderBtn" class="action-btn" type="button">Đọc thư mục</button>
+          <button id="cancelArchiveBtn" class="action-btn" type="button">Huỷ</button>
+          <button id="confirmArchiveBtn" class="action-btn primary" type="button">Mở</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="editModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+      <div class="modal-panel">
+        <div class="modal-header">
+          <h2 id="editModalTitle">Sửa khối văn bản</h2>
+          <button id="closeEditModal" class="close-btn" type="button" aria-label="Đóng">×</button>
+        </div>
+
+        <form id="editForm">
+          <label>Văn bản<textarea id="blockTextInput" rows="4"></textarea></label>
+          <label>Dịch 1<textarea id="blockTranslation1Input" rows="2"></textarea></label>
+          <label>Dịch 2<textarea id="blockTranslation2Input" rows="2"></textarea></label>
+
+          <div class="two-col">
+            <label>Font family<input id="blockFontInput" type="text" /></label>
+            <label>Cỡ chữ<input id="blockSizeInput" type="number" min="6" max="120" /></label>
+          </div>
+
+          <div class="three-col">
+            <label>Màu chữ<input id="blockColorInput" type="color" /></label>
+            <label>Viền<input id="blockOutlineInput" type="color" /></label>
+            <label>Glow<input id="blockGlowInput" type="color" /></label>
+          </div>
+
+          <div class="two-col">
+            <label>Render mode
+              <select id="blockModeInput">
+                <option value="0">Luôn hiện</option>
+                <option value="1">Chỉ ngoài mask</option>
+                <option value="2">Chỉ trong mask</option>
+              </select>
+            </label>
+            <label>Độ dày viền<input id="blockOutlineSizeInput" type="number" min="0" max="60" /></label>
+          </div>
+
+          <div class="check-row">
+            <label class="check"><input id="blockBoldInput" type="checkbox" />Đậm</label>
+            <label class="check"><input id="blockItalicInput" type="checkbox" />Nghiêng</label>
+            <label class="check"><input id="blockUnderlineInput" type="checkbox" />Gạch chân</label>
+            <label class="check"><input id="blockHasOutlineInput" type="checkbox" />Viền</label>
+            <label class="check"><input id="blockHasGlowInput" type="checkbox" />Glow</label>
+            <label class="check"><input id="blockVerticalInput" type="checkbox" />Chữ dọc</label>
+          </div>
+
+          <div class="two-col">
+            <label>Căn ngang
+              <select id="blockHAlignInput">
+                <option value="left">Trái</option>
+                <option value="center">Giữa</option>
+                <option value="right">Phải</option>
+                <option value="justify">Đều hai bên</option>
+              </select>
+            </label>
+            <label>Căn dọc
+              <select id="blockVAlignInput">
+                <option value="top">Trên</option>
+                <option value="center">Giữa</option>
+                <option value="bottom">Dưới</option>
+              </select>
+            </label>
+          </div>
+
+          <div class="modal-footer">
+            <button class="action-btn danger" type="button" id="deleteBlockBtn">Xoá khối</button>
+            <button class="action-btn" type="button" id="cancelEditBtn">Huỷ</button>
+            <button class="action-btn primary" type="submit">Lưu thay đổi</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div id="findModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="findModalTitle">
+      <div class="modal-panel small">
+        <div class="modal-header">
+          <h2 id="findModalTitle">Tìm & thay thế</h2>
+          <button id="closeFindModal" class="close-btn" type="button" aria-label="Đóng">×</button>
+        </div>
+
+        <label>Tìm<input id="findTextInput" type="text" /></label>
+        <label>Thay bằng<input id="replaceTextInput" type="text" /></label>
+        <div id="findResult" class="find-result">Chưa thực hiện.</div>
+
+        <div class="modal-footer">
+          <button class="action-btn" type="button" id="cancelFindBtn">Huỷ</button>
+          <button class="action-btn primary" type="button" id="applyFindBtn">Áp dụng</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="./text-render.js"></script>
+    <script src="./app.js"></script>
+  </body>
+</html>
