@@ -1,0 +1,19 @@
+{
+  "name": "MangaReader Android",
+  "short_name": "MangaReader",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "browser"],
+  "background_color": "#0b1120",
+  "theme_color": "#0f172a",
+  "description": "Mobile-friendly manga reader for viewing and editing OCR subtitle blocks.",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='256' height='256' viewBox='0 0 256 256'%3E%3Crect width='256' height='256' rx='52' fill='%230f172a'/%3E%3Cpath d='M80 54h96c8.8 0 16 7.2 16 16v116c0 8.8-7.2 16-16 16H80c-8.8 0-16-7.2-16-16V70c0-8.8 7.2-16 16-16zm18 34c0-6.6 5.4-12 12-12h56c6.6 0 12 5.4 12 12v4c0 6.6-5.4 12-12 12h-56c-6.6 0-12-5.4-12-12v-4zm-8 38h80v14H90zm0 26h80v14H90zm0 26h56v14H90z' fill='%2338bdf8'/%3E%3C/svg%3E",
+      "sizes": "256x256",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

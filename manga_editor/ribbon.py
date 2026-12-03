@@ -1,37 +1,39 @@
 """
-Ribbon-style tabbed toolbar widget for MangaEditorPro.
-Organizes tools into tabs: Home, Edit.
+Excel-style ribbon for MangaEditorPro.
+Tabs: Tệp, Trang chủ, OCR, Dịch, Văn bản, Mask, Chỉnh sửa, Công cụ. Detailed text-box properties live in the side panel.
 """
+import os
+import time
+
 from PyQt6.QtWidgets import (
     QWidget, QTabWidget, QHBoxLayout, QVBoxLayout, QGridLayout, QLabel,
     QPushButton, QComboBox, QSpinBox, QFontComboBox, QCheckBox, QToolButton,
-    QGroupBox, QColorDialog, QFrame, QSizePolicy, QSlider, QLineEdit, QFormLayout,
-    QWidgetAction, QMenu, QButtonGroup, QStyle,
+    QColorDialog, QFrame, QSizePolicy, QSlider, QLineEdit, QFormLayout,
+    QWidgetAction, QMenu, QButtonGroup, QStackedWidget,
 )
-from PyQt6.QtGui import QFont, QColor, QIntValidator, QPixmap, QIcon, QCursor, QPainter
+from PyQt6.QtGui import QFont, QColor, QIntValidator, QPixmap, QIcon, QCursor, QPainter, QKeySequence, QShortcut
 from PyQt6.QtCore import Qt, pyqtSignal, QSize, QEvent, QTimer, QItemSelectionModel
 
+from .icons import ICON_COLOR, ICON_COLOR_CHECKED, align_icon, icon, text_color_icon
+from .builtin_fonts import DEFAULT_FONT_FAMILY
+from .style_gallery import StyleCombo, StyleEditDialog, StyleGalleryPopup
+from . import style_presets
+from . import translation_prompt
+from .ribbon_widgets import (
+    RibbonGroup, SliderSpin, build_ribbon_page, hbox, set_tip, tool_button, vbox,
+)
+from .theme import ribbon_qss
 
-def _make_group(title, widgets_layout):
-    """Create a labeled group box for ribbon sections."""
-    group = QGroupBox(title)
-    group.setStyleSheet("""
-        QGroupBox {
-            font-size: 11px;
-            font-weight: bold;
-            border: 1px solid #ccc;
-            border-radius: 4px;
-            margin-top: 5px;
-            padding: 1px 3px 2px 3px;
-        }
-        QGroupBox::title {
-            subcontrol-origin: margin;
-            left: 4px;
-            padding: 0 2px;
-        }
-    """)
-    group.setLayout(widgets_layout)
-    return group
+_V_ALIGN_SPEC = (
+    ("top", "Căn trên"), ("middle", "Căn giữa theo chiều dọc"), ("bottom", "Căn dưới"),
+)
+_H_ALIGN_SPEC = (
+    ("left", "Căn trái"), ("center", "Căn giữa"), ("right", "Căn phải"), ("justify", "Căn đều"),
+)
+_ALIGN_LABELS = {
+    "top": "Trên", "middle": "Giữa", "bottom": "Dưới",
+    "left": "Trái", "center": "Giữa", "right": "Phải", "justify": "Đều",
+}
 
 
 class ColorSwatchButton(QPushButton):
@@ -57,6 +59,7 @@ class ThicknessButton(QPushButton):
         self._value = init_val
         self._min = min_val
         self._max = max_val
+        self._mixed = False  # several values at once: the button shows nothing
         self.setText(str(init_val))
         self.setFixedWidth(46)
         self.clicked.connect(self._show_popup)
@@ -65,10 +68,18 @@ class ThicknessButton(QPushButton):
     def value(self):
         return self._value
 
+    def isMixed(self):
+        return self._mixed
+
+    def setMixed(self, mixed):
+        self._mixed = bool(mixed)
+        self.setText("" if self._mixed else str(self._value))
+
     def setValue(self, v):
         v = max(self._min, min(self._max, int(v)))
-        if v != self._value:
+        if v != self._value or self._mixed:
             self._value = v
+            self._mixed = False
             self.setText(str(v))
             self.valueChanged.emit(v)
 
@@ -77,10 +88,6 @@ class ThicknessButton(QPushButton):
     # ── Popup ──────────────────────────────────────────────────
     def _show_popup(self):
         menu = QMenu(self)
-        menu.setStyleSheet(
-            "QMenu { padding: 4px; background: #f5f5f5; border: 1px solid #999; }"
-        )
-
         container = QWidget()
         lay = QVBoxLayout(container)
         lay.setContentsMargins(8, 8, 8, 8)
@@ -108,6 +115,7 @@ class ThicknessButton(QPushButton):
         def _apply(v):
             v = max(self._min, min(self._max, v))
             self._value = v
+            self._mixed = False
             self.setText(str(v))
             self.valueChanged.emit(v)
             edit.blockSignals(True)
@@ -141,146 +149,379 @@ class RibbonWidget(QTabWidget):
         self._recent_colors = []
         self._font_preview_active = False
         self._font_preview_originals = []
+        self._font_popup_anchor = None
+        self._font_activated_family = None
+        self._font_popup_original_family = None
         self._font_hover_timer = QTimer(self)
         self._font_hover_timer.setInterval(30)
-        self._font_hover_timer.timeout.connect(self._preview_font_under_cursor)
+        self._font_hover_timer.timeout.connect(self._poll_font_hover)
         self._palette_colors = [
             "#000000", "#434343", "#666666", "#999999", "#B7B7B7", "#CCCCCC", "#D9D9D9", "#EFEFEF", "#F3F3F3", "#FFFFFF",
             "#980000", "#FF0000", "#FF9900", "#FFFF00", "#00FF00", "#00FFFF", "#4A86E8", "#0000FF", "#9900FF", "#FF00FF",
             "#E6B8AF", "#F4CCCC", "#FCE5CD", "#FFF2CC", "#D9EAD3", "#D0E0E3", "#C9DAF8", "#CFE2F3", "#D9D2E9", "#EAD1DC",
         ]
-        self.setMinimumHeight(132)
-        self.setMaximumHeight(156)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        self.setStyleSheet("""
-            QTabWidget::pane { border: 1px solid #c9d2dd; top: -1px; }
-            QTabBar::tab {
-                padding: 4px 12px;
-                font-weight: bold;
-                min-width: 80px;
-                background: #e9edf2;
-                border: 1px solid #bfc8d4;
-                border-bottom: none;
-                color: #495464;
-            }
-            QTabBar::tab:selected {
-                background: #ffffff;
-                color: #1f2a37;
-                border-color: #8fa7c2;
-            }
-            QTabBar::tab:hover { background: #f4f7fb; }
-            QPushButton {
-                padding: 2px 7px;
-                min-height: 20px;
-                border: 1px solid #aeb8c5;
-                border-radius: 4px;
-                background: #f7f9fc;
-                color: #1f2937;
-            }
-            QPushButton:hover { background: #edf2f8; }
-            QPushButton:checked {
-                background: #2f6ea9;
-                color: #ffffff;
-                border: 1px solid #245681;
-            }
-            QComboBox, QSpinBox, QFontComboBox {
-                min-height: 22px;
-            }
-            QSpinBox::up-button {
-                subcontrol-origin: border;
-                subcontrol-position: top right;
-            }
-            QSpinBox::down-button {
-                subcontrol-origin: border;
-                subcontrol-position: bottom right;
-            }
-        """)
+        self._collapsed = False
+        self.recent_menu = QMenu(self)
+        self.recent_menu.aboutToShow.connect(lambda: self.app.populate_recent_menu(self.recent_menu))
+        self._tab_before_selection = None
+        self._auto_switching = False
+        self._coalesce_key = None
+        self._coalesce_time = 0.0
+        self._expanded_height = 138
+        self.setFixedHeight(self._expanded_height)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setStyleSheet(ribbon_qss())
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
 
-        self.ai_tab_index = self.addTab(self._build_ai_tab(last_lang), "AI")
-        self.edit_tab_index = self.addTab(self._build_text_tab(), "Edit")
+        self._build_property_widgets()
+        self.file_tab_index = self.addTab(self._build_file_tab(), "Tệp")
+        self.home_tab_index = self.addTab(self._build_home_tab(), "Trang chủ")
+        self.ai_tab_index = self.addTab(self._build_ai_tab(last_lang), "OCR")
+        self.translate_tab_index = self.addTab(self._build_translate_tab(), "Dịch")
+        self.edit_tab_index = self.addTab(self._build_text_tab(), "Văn bản")
         self.mask_tab_index = self.addTab(self._build_mask_tab(), "Mask")
+        self.image_tab_index = self.addTab(self._build_image_tab(), "Biên tập ảnh")
+        self.edit_menu_tab_index = self.addTab(self._build_edit_tab(), "Chỉnh sửa")
+        self.tools_tab_index = self.addTab(self._build_tools_tab(), "Công cụ")
+        self.setCurrentIndex(self.home_tab_index)
+        self._build_corner_widgets()
 
-    # ── Tab: Home (File + Tools) ──────────────────────────────────
+        self.tabBarClicked.connect(self._on_tab_clicked)
+        self.currentChanged.connect(self._on_current_tab_changed)
+        self.tabBar().tabBarDoubleClicked.connect(lambda _index: self.toggle_collapsed())
+        QShortcut(QKeySequence("Ctrl+F1"), self, activated=self.toggle_collapsed)
+        if self.app.settings.value("ribbon_collapsed", False, type=bool):
+            self.set_collapsed(True)
+
+    # ── Collapse (double-click a tab or Ctrl+F1, like Excel) ─────────
+    def toggle_collapsed(self):
+        self.set_collapsed(not self._collapsed)
+
+    def set_collapsed(self, collapsed):
+        self._collapsed = bool(collapsed)
+        stack = self.findChild(QStackedWidget)
+        if stack is not None:
+            stack.setVisible(not self._collapsed)
+        self.setFixedHeight(self.tabBar().sizeHint().height() + 6 if self._collapsed else self._expanded_height)
+        self.collapse_btn.setIcon(icon("chevron_down" if self._collapsed else "chevron_up", 18))
+        set_tip(
+            self.collapse_btn,
+            "Mở rộng ribbon" if self._collapsed else "Thu gọn ribbon",
+            "Ctrl+F1",
+            "Hoặc nhấp đúp vào tên tab",
+        )
+        self.app.settings.setValue("ribbon_collapsed", self._collapsed)
+
+    def _on_tab_clicked(self, _index):
+        if self._collapsed:
+            self.set_collapsed(False)
+
+    def _build_corner_widgets(self):
+        app = self.app
+        quick = QWidget()
+        quick.setObjectName("ribbonCorner")
+        quick_lay = hbox(
+            tool_button(
+                "open", "Mở ảnh / PDF / CBZ", app.open_image, shortcut="Ctrl+O",
+                desc="Mở ảnh, PDF hoặc truyện nén (CBZ, ZIP, RAR). Mũi tên để chọn trong 10 mục mở gần đây.",
+                menu=self.recent_menu, split=True,
+            ),
+            tool_button(
+                "import", "Nhập text từ file...", app.load_project, shortcut="Ctrl+Shift+O",
+                desc="Nhập text từ file .mgt/.json vào các trang đang mở (không đổi file project đang dùng)",
+            ),
+            tool_button(
+                "delete_page", "Bỏ nạp JSON", app.unload_loaded_json,
+                desc="Gỡ toàn bộ text box và mask đang nạp, chỉ giữ ảnh. File JSON trên đĩa không bị xóa.",
+            ),
+            tool_button("save", "Lưu project (.mgt)", app.auto_save_project, shortcut="Ctrl+S"),
+            tool_button("undo", "Hoàn tác", app.undo_action, shortcut="Ctrl+Z"),
+            tool_button("redo", "Làm lại", app.redo_action, shortcut="Ctrl+Y"),
+            spacing=1,
+        )
+        quick_lay.setContentsMargins(4, 0, 8, 0)
+        quick.setLayout(quick_lay)
+        self.setCornerWidget(quick, Qt.Corner.TopLeftCorner)
+
+        right = QWidget()
+        right.setObjectName("ribbonCorner")
+        self.collapse_btn = tool_button("chevron_up", "Thu gọn ribbon", self.toggle_collapsed, shortcut="Ctrl+F1")
+        right_lay = hbox(
+            self._build_display_group("edit"),
+            tool_button("help", "Phím tắt", app.show_shortcuts, desc="Xem danh sách phím tắt"),
+            self.collapse_btn,
+            spacing=6,
+        )
+        right_lay.setContentsMargins(4, 0, 4, 0)
+        right.setLayout(right_lay)
+        self.setCornerWidget(right, Qt.Corner.TopRightCorner)
+
+    # ── Tab: Tệp (was the File menu) ──────────────────────────────
+    def _build_file_tab(self):
+        app = self.app
+
+        def big(icon_name, text, title, slot, shortcut="", desc=""):
+            return tool_button(icon_name, title, slot, text=text, large=True, shortcut=shortcut, desc=desc)
+
+        open_group = RibbonGroup("Mở", hbox(
+            big("open", "Mở ảnh", "Mở ảnh / PDF / CBZ", app.open_image, "Ctrl+O",
+                "Mở ảnh, PDF hoặc truyện nén (CBZ, ZIP, RAR)"),
+            big("layers", "Nhập text", "Nhập text từ file .mgt/.json", app.load_project, "Ctrl+Shift+O",
+                "Nhập text từ file .mgt/.json vào các trang đang mở (không đổi file project đang dùng)"),
+            big("delete_page", "Bỏ nạp JSON", "Bỏ nạp JSON", app.unload_loaded_json,
+                desc="Gỡ toàn bộ text box và mask đang nạp, chỉ giữ ảnh. File JSON trên đĩa không bị xóa."),
+            tool_button(
+                "rotate_reset", "Truyện gần đây", text="Gần đây", large=True, menu=self.recent_menu,
+                desc="10 mục đã mở gần nhất",
+            ),
+        ))
+        save_group = RibbonGroup("Lưu", hbox(
+            big("save", "Lưu", "Lưu project (.mgt: text box, mask và lớp inpaint)", app.auto_save_project, "Ctrl+S"),
+            big("save_as", "Lưu thành", "Lưu thành (Save As)", app.save_project_as),
+        ))
+        export_group = RibbonGroup("Xuất", hbox(
+            big("export_image", "Xuất ảnh", "Xuất ảnh đã dịch", app.export_flatten,
+                desc="Xuất toàn bộ trang đã chỉnh sửa thành ảnh"),
+            big("export_archive", "Xuất CBZ", "Xuất manga thành CBZ", app.export_cbz_action),
+            big("export_image", "In / PDF", "In hoặc xuất PDF vector", app.open_print_dialog, "Ctrl+P",
+                "In ảnh đang hiển thị ra máy in hoặc xuất PDF: ảnh giữ nguyên, mask và chữ là vector nên luôn nét"),
+            big("layers", "Project tổng hợp", "Xuất project tổng hợp", app.export_combined_project_action,
+                "Ctrl+Shift+S"),
+        ))
+        import_group = RibbonGroup("Nhập", hbox(
+            big("import", "Nhập bản dịch", "Nhập bản dịch", app.import_translation),
+            big("sync", "Đồng bộ JSON", "Đồng bộ file JSON dự án", app.open_json_sync_dialog),
+        ))
+        exit_group = RibbonGroup("Ứng dụng", hbox(
+            big("exit", "Thoát", "Thoát ứng dụng", lambda: app.close()),
+        ))
+        return build_ribbon_page([open_group, save_group, export_group, import_group, exit_group])
+
+    def _build_image_tab(self):
+        app = self.app
+
+        def big(icon_name, text, title, slot, desc="", shortcut=""):
+            return tool_button(icon_name, title, slot, text=text, large=True, desc=desc, shortcut=shortcut)
+
+        transform_group = RibbonGroup("Biến đổi", hbox(
+            big("rotate_ccw", "Xoay trái", "Xoay trái 90°", lambda _c=False: app.transform_page_image("rot_ccw"),
+                "Text box và mask của trang đi theo ảnh"),
+            big("rotate_cw", "Xoay phải", "Xoay phải 90°", lambda _c=False: app.transform_page_image("rot_cw"),
+                "Text box và mask của trang đi theo ảnh"),
+            big("mirror", "Lật ngang", "Lật ảnh theo chiều ngang", lambda _c=False: app.transform_page_image("flip_h")),
+            big("flip_v", "Lật dọc", "Lật ảnh theo chiều dọc", lambda _c=False: app.transform_page_image("flip_v")),
+            big("undo", "Hoàn tác ảnh", "Hoàn tác thay đổi ảnh", app.undo_image_edit,
+                "Quay lại trước lần xoay, lật hoặc xoá gần nhất của trang này"),
+        ))
+
+        self.clean_draw_btn = big(
+            "brush", "Vẽ vùng", "Vẽ vùng cần xoá", self._on_clean_draw_clicked,
+            "Vẽ lên chữ/SFX cần xoá (màu đỏ), rồi bấm Xoá hoặc Enter",
+        )
+        self.clean_draw_btn.setCheckable(True)
+        self.clean_tool_buttons = {}
+        for mode, icon_name, title in (
+            ("brush", "brush", "Cọ"), ("rect", "rect", "Vùng chữ nhật"), ("pen", "pen", "Pen (đường cong Bezier)"),
+            ("fill", "bucket", "Fill vùng kín"),
+        ):
+            btn = tool_button(icon_name, title, lambda _c=False, m=mode: app.set_mask_tool_mode(m), checkable=True)
+            self.clean_tool_buttons[mode] = btn
+        self.clean_tool_buttons["brush"].setChecked(True)
+        self.clean_erase_btn = tool_button(
+            "eraser", "Tẩy vùng đã vẽ", checkable=True, shortcut="X", desc="Bật để cọ/pen xóa bớt vùng cần xoá",
+        )
+        self.clean_erase_btn.clicked.connect(lambda checked=False: setattr(app, "mask_brush_erase", bool(checked)))
+        self.clean_brush_spin = QSpinBox()
+        self.clean_brush_spin.setRange(3, 200)
+        self.clean_brush_spin.setValue(20)
+        self.clean_brush_spin.setSuffix(" px")
+        set_tip(self.clean_brush_spin, "Cỡ cọ")
+        self.clean_brush_spin.valueChanged.connect(lambda value: setattr(app, "mask_brush_size", value))
+        area_group = RibbonGroup("Vùng cần xoá", hbox(
+            self.clean_draw_btn,
+            vbox(
+                hbox(*self.clean_tool_buttons.values(), self.clean_erase_btn),
+                hbox(QLabel("Cỡ"), self.clean_brush_spin),
+            ),
+        ))
+
+        self.clean_engine_combo = QComboBox()
+        self.clean_engine_combo.addItem("LaMa (AI)", "lama")
+        self.clean_engine_combo.addItem("OpenCV (nhanh)", "opencv")
+        set_tip(self.clean_engine_combo, "Công cụ inpaint", desc="LaMa cho kết quả tốt hơn nhưng cần tải model một lần")
+        self.clean_engine_combo.currentIndexChanged.connect(
+            lambda _i: setattr(app, "clean_engine", self.clean_engine_combo.currentData())
+        )
+        self.lama_download_btn = tool_button(
+            "import", "Tải model LaMa", app.download_lama_model, text="Tải LaMa",
+            desc="Tải lama.onnx từ Hugging Face (manga-cleaner-dev/manga-cleaner-models)",
+        )
+        inpaint_group = RibbonGroup("Inpaint", hbox(
+            big("ocr", "Tự tìm chữ", "Tự tìm chữ/SFX", app.clean_detect_text,
+                "Thêm các vùng chữ do Comic Text Detector tìm được vào vùng cần xoá"),
+            big("apply", "Xoá", "Xoá vùng đã vẽ (Inpaint)", app.apply_clean_session, shortcut="Enter"),
+            big("exit", "Hủy vùng", "Hủy vùng đang vẽ", app.cancel_clean_session),
+            vbox(self.clean_engine_combo, self.lama_download_btn),
+        ))
+        save_group = RibbonGroup("Lưu ảnh", hbox(
+            big("save", "Lưu ảnh", "Lưu ảnh trang này", lambda _c=False: app.save_edited_images(False),
+                "Ghi đè file ảnh, bản gốc được giữ trong thư mục _original"),
+            big("save_as", "Lưu tất cả", "Lưu tất cả ảnh đã sửa", lambda _c=False: app.save_edited_images(True),
+                "Ghi đè mọi ảnh đã xoay/lật/xoá trong project"),
+        ))
+        return build_ribbon_page([transform_group, area_group, inpaint_group, save_group])
+
+    def _on_clean_draw_clicked(self, checked=False):
+        if checked:
+            if not self.app.start_clean_session():
+                self.clean_draw_btn.setChecked(False)
+        else:
+            self.app.cancel_clean_session()
+
+    # ── Tab: Chỉnh sửa (was the Edit menu) ────────────────────────
+    def _build_edit_tab(self):
+        app = self.app
+
+        def big(icon_name, text, title, slot, shortcut="", desc="", menu=None):
+            return tool_button(
+                icon_name, title, slot, text=text, large=True, shortcut=shortcut, desc=desc, menu=menu,
+            )
+
+        history_group = RibbonGroup("Lịch sử", hbox(
+            big("undo", "Hoàn tác", "Hoàn tác", app.undo_action, "Ctrl+Z"),
+            big("redo", "Làm lại", "Làm lại", app.redo_action, "Ctrl+Y"),
+            big("select_all", "Chọn tất cả", "Chọn tất cả textbox", app.select_all_textboxes, "Ctrl+A"),
+        ))
+        find_group = RibbonGroup("Tìm và thay", hbox(
+            big("search", "Tìm", "Tìm", app.find_text, "Ctrl+F"),
+            big("replace", "Thay thế", "Thay thế", app.replace_text, "Ctrl+H"),
+            big("font", "Thay font", "Thay font trên nhiều trang", app.replace_font_across_pages),
+            big("palette", "Thay style", "Thay style trên nhiều trang", app.replace_style_across_pages),
+        ))
+        ai_group = RibbonGroup("Soát lỗi AI", hbox(
+            big("check", "Soát OCR", "AI Proofreading", app.open_proofreading,
+                desc="Soát lỗi OCR và bản dịch"),
+            big("spellcheck", "Chính tả", "AI sửa chính tả toàn bộ bản dịch", app.open_translation_spellcheck),
+        ))
+
+        fit_menu = QMenu(self)
+        fit_menu.addAction("Đang chọn", lambda: app.fit_textboxes_to_mask("selected"))
+        fit_menu.addAction("Trang hiện tại", lambda: app.fit_textboxes_to_mask("current"))
+        fit_menu.addAction("Tất cả các trang", lambda: app.fit_textboxes_to_mask("all"))
+        self.btn_fit_to_mask = big(
+            "contour", "Fit theo mask", "Fit textbox theo mask", None,
+            desc="Chọn phạm vi: đang chọn, trang hiện tại hoặc tất cả", menu=fit_menu,
+        )
+        textbox_group = RibbonGroup("Textbox", hbox(
+            self.btn_fit_to_mask,
+            big("mirror", "Mirror", "Mirror textbox (đối xứng vị trí)", app.mirror_textboxes_current_page),
+        ))
+        shift_group = RibbonGroup("Dữ liệu trang", hbox(
+            big("shift_next", "Đẩy tiến lên", "Đẩy dữ liệu từ trang hiện tại tiến lên",
+                app.shift_page_data_forward),
+            big("shift_prev", "Đẩy lùi về", "Đẩy dữ liệu từ trang hiện tại lùi về",
+                app.shift_page_data_backward),
+        ))
+        return build_ribbon_page([history_group, find_group, ai_group, textbox_group, shift_group])
+
+    # ── Tab: Công cụ (was the Tools menu) ─────────────────────────
+    def _build_tools_tab(self):
+        app = self.app
+
+        def big(icon_name, text, title, slot, desc=""):
+            return tool_button(icon_name, title, slot, text=text, large=True, desc=desc)
+
+        ai_group = RibbonGroup("AI", hbox(
+            big("computer", "Môi trường AI", "Kiểm tra / Cài môi trường AI", app.check_and_setup_ai_runtime),
+            big("key", "API Keys", "Quản lý API Keys", app.open_api_key_manager),
+        ))
+        project_group = RibbonGroup("Dự án", hbox(
+            big("sync", "Đồng bộ JSON", "Đồng bộ file JSON dự án", app.open_json_sync_dialog),
+            big("pdf", "Text từ PDF", "Nhập text OCR từ PDF", app.import_pdf_text,
+                "Đọc text layer từ PDF và ghép vào textbox của project ảnh"),
+        ))
+        return build_ribbon_page([ai_group, project_group])
+
+    # ── Tab: Trang chủ ────────────────────────────────────────────
     def _build_home_tab(self):
-        tab = QWidget()
-        layout = QHBoxLayout(tab)
-        layout.setContentsMargins(4, 2, 4, 2)
-        layout.setSpacing(6)
-        style = self.style()
+        app = self.app
 
-        file_lay = QVBoxLayout()
-        file_lay.setSpacing(2)
-        self.btn_open = QPushButton("")
-        self.btn_open.setIcon(style.standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
-        self.btn_open.setToolTip("Mở ảnh")
-        self.btn_open.clicked.connect(self.app.open_image)
-        self.btn_save = QPushButton("")
-        self.btn_save.setIcon(style.standardIcon(QStyle.StandardPixmap.SP_DialogSaveButton))
-        self.btn_save.setToolTip("Lưu project")
-        self.btn_save.clicked.connect(self.app.auto_save_project)
-        self.btn_load = QPushButton("")
-        self.btn_load.setIcon(style.standardIcon(QStyle.StandardPixmap.SP_DirOpenIcon))
-        self.btn_load.setToolTip("Mở project JSON")
-        self.btn_load.clicked.connect(self.app.load_project)
-        file_lay.addWidget(self.btn_open)
-        file_lay.addWidget(self.btn_save)
-        file_lay.addWidget(self.btn_load)
-        layout.addWidget(_make_group("File", file_lay))
+        self.btn_add_page = tool_button(
+            "add_page", "Chèn trang trống", app.insert_blank_page_at_current, text="Chèn trang",
+            desc="Chèn một trang trống trước trang hiện tại",
+        )
+        self.btn_remove_page = tool_button(
+            "delete_page", "Xóa trang khỏi project",
+            lambda: app.remove_page_at_index(app.current_image_index), text="Xóa trang",
+            desc="Không xóa file ảnh gốc trên ổ đĩa",
+        )
+        self.btn_shift_back = tool_button(
+            "shift_prev", "Đẩy dữ liệu lùi về", app.shift_page_data_backward, text="Đẩy lùi",
+            shortcut="Ctrl+Shift+PageUp",
+            desc="Trang hiện tại nhận dữ liệu từ trang sau, các trang dưới tiến lên 1 bậc",
+        )
+        self.btn_shift_forward = tool_button(
+            "shift_next", "Đẩy dữ liệu tiến lên", app.shift_page_data_forward, text="Đẩy tiến",
+            shortcut="Ctrl+Shift+PageDown",
+            desc="Trang hiện tại thành rỗng, các trang sau lùi về 1 bậc",
+        )
+        self.mirror_btn_edit = tool_button(
+            "mirror", "Mirror textbox", app.mirror_textboxes_current_page, text="Mirror",
+            desc="Đối xứng vị trí textbox/mask theo trục dọc của ảnh hiện tại",
+        )
+        page_group = RibbonGroup("Trang", vbox(
+            hbox(self.btn_add_page, self.btn_remove_page),
+            hbox(self.btn_shift_back, self.btn_shift_forward),
+            hbox(self.mirror_btn_edit),
+        ))
 
-        tools_lay = QVBoxLayout()
-        tools_lay.setSpacing(2)
-        self.btn_import = QPushButton("")
-        self.btn_import.setIcon(style.standardIcon(QStyle.StandardPixmap.SP_ArrowDown))
-        self.btn_import.setToolTip("Nhập bản dịch")
-        self.btn_import.clicked.connect(self.app.import_translation)
-        tools_lay.addWidget(self.btn_import)
+        self.textbox_btn_edit = tool_button(
+            "textbox", "Hiện textbox", app.toggle_textboxes, shortcut="T", checkable=True, text="Textbox",
+        )
+        self.textbox_btn_edit.setChecked(True)
+        self.mask_btn_edit = tool_button(
+            "mask", "Hiện mask (che chữ gốc)", app.toggle_masking, checkable=True, text="Mask",
+        )
+        self.mask_btn_edit.setChecked(True)
+        self.textbox_btn = self.textbox_btn_edit
+        self.mask_btn = self.mask_btn_edit
+        zoom_out = tool_button(
+            "zoom_out", "Thu nhỏ", lambda: app.zoom_by(1 / 1.25), shortcut="Ctrl+Wheel", text="Thu nhỏ",
+        )
+        zoom_fit = tool_button("zoom_fit", "Zoom 100%", app.zoom_reset, text="100%")
+        zoom_in = tool_button(
+            "zoom_in", "Phóng to", lambda: app.zoom_by(1.25), shortcut="Ctrl+Wheel", text="Phóng to",
+        )
+        view_group = RibbonGroup("Hiển thị", vbox(
+            hbox(self.textbox_btn_edit, self.mask_btn_edit),
+            hbox(zoom_out, zoom_fit, zoom_in),
+        ))
 
-        self.btn_export = QPushButton("")
-        self.btn_export.setIcon(style.standardIcon(QStyle.StandardPixmap.SP_ArrowUp))
-        self.btn_export.clicked.connect(self.app.export_flatten)
-        self.btn_export.setToolTip("Xuất toàn bộ ảnh đã chỉnh sửa (flatten)")
-        tools_lay.addWidget(self.btn_export)
+        return build_ribbon_page([
+            page_group, view_group, self._build_move_scope_group("edit"),
+        ])
 
-        self.btn_shortcuts = QPushButton("")
-        self.btn_shortcuts.setIcon(style.standardIcon(QStyle.StandardPixmap.SP_TitleBarMenuButton))
-        self.btn_shortcuts.setToolTip("Phím tắt")
-        self.btn_shortcuts.clicked.connect(self.app.show_shortcuts)
-        tools_lay.addWidget(self.btn_shortcuts)
-        layout.addWidget(_make_group("Công cụ", tools_lay))
-
-        layout.addStretch()
-        return tab
-
-    # ── Tab: AI (OCR + Translate) ─────────────────────────────────
+    # ── Tab: OCR ──────────────────────────────────────────────────
     def _build_ai_tab(self, last_lang):
-        tab = QWidget()
-        layout = QHBoxLayout(tab)
-        layout.setContentsMargins(4, 2, 4, 2)
-        layout.setSpacing(6)
-
-        layout.addWidget(self._build_display_group("ai"))
-        layout.addWidget(self._build_manual_group("ai"))
-
-        ocr_lay = QGridLayout()
-        ocr_lay.setHorizontalSpacing(4)
-        ocr_lay.setVerticalSpacing(2)
-        self.btn_ocr = QPushButton("AI OCR")
-        self.btn_ocr.clicked.connect(self.app.run_ocr)
-        self.btn_ocr_all = QPushButton("OCR All")
-        self.btn_ocr_all.clicked.connect(self.app.run_ocr_all)
-        ocr_lay.addWidget(self.btn_ocr, 0, 0)
-        ocr_lay.addWidget(self.btn_ocr_all, 1, 0)
-
+        app = self.app
         self.lang_combo = QComboBox()
-        self.lang_combo.addItems(["Tiếng Nhật", "Tiếng Anh", "Tiếng Việt"])
-        self.lang_combo.setCurrentText(last_lang)
-        self.lang_combo.currentTextChanged.connect(self.app.on_lang_changed)
+        self.lang_combo.addItems([
+            "Tiếng Nhật", "Tiếng Anh", "Tiếng Việt",
+            "Tiếng Trung (ngang)", "Tiếng Trung (dọc phải→trái)",
+        ])
+        set_tip(
+            self.lang_combo, "Ngôn ngữ trong ảnh",
+            desc="Tiếng Trung: ngang trái→phải hoặc dọc theo cột phải→trái; Auto/PaddleOCR dùng PP-OCRv5 server.",
+        )
+        self.lang_combo.setMinimumWidth(170)
+        self.lang_combo.setCurrentText("Tiếng Trung (ngang)" if last_lang == "Tiếng Trung" else last_lang)
+        self.lang_combo.currentTextChanged.connect(app.on_lang_changed)
         self.direction_combo = QComboBox()
         self.direction_combo.addItems(["Trái→Phải", "Phải→Trái"])
-        self.direction_combo.setCurrentIndex(1 if self.app.read_right_to_left else 0)
-        self.direction_combo.currentIndexChanged.connect(self.app.on_direction_changed)
-        ocr_lay.addWidget(self.lang_combo, 0, 1)
-        ocr_lay.addWidget(self.direction_combo, 1, 1)
+        self.direction_combo.setCurrentIndex(1 if app.read_right_to_left else 0)
+        set_tip(self.direction_combo, "Hướng đọc", desc="Thứ tự sắp xếp textbox sau OCR")
+        self.direction_combo.currentIndexChanged.connect(app.on_direction_changed)
+        lang_group = RibbonGroup("Ngôn ngữ", vbox(hbox(self.lang_combo), hbox(self.direction_combo)))
 
         self.ocr_method_combo = QComboBox()
         self.ocr_method_combo.addItems([
@@ -289,57 +530,235 @@ class RibbonWidget(QTabWidget):
             "OCR: MangaOCR (Tiếng Nhật)",
             "OCR: PaddleOCR",
             "OCR: Vintern (Tiếng Việt)",
+            "OCR: VietOCR (Tiếng Việt)",
+            "OCR: VietOCR Fine-tune HL Comic (Tiếng Việt)",
         ])
-        self.ocr_method_combo.currentTextChanged.connect(self.app.on_ocr_method_changed)
-
+        set_tip(self.ocr_method_combo, "Bộ nhận dạng chữ (OCR)")
+        self.ocr_method_combo.currentTextChanged.connect(app.on_ocr_method_changed)
         self.detect_method_combo = QComboBox()
         self.detect_method_combo.addItems([
+            "Detect: Kết hợp (Comic + YOLO)",
             "Detect: YOLO Bubble Seg",
             "Detect: Comic Text Detector",
             "Detect: Không detect (toàn ảnh)",
         ])
-        self.detect_method_combo.currentTextChanged.connect(self.app.on_detect_method_changed)
+        set_tip(
+            self.detect_method_combo, "Cách phát hiện vùng chữ / bong bóng thoại",
+            desc="Kết hợp: tìm chữ bằng Comic Text Detector, dùng mask bóng thoại (YOLO) nếu có, "
+                 "và gom các hàng / cột liền nhau thành một đoạn",
+        )
+        self.detect_method_combo.currentTextChanged.connect(app.on_detect_method_changed)
+        for combo in (self.ocr_method_combo, self.detect_method_combo):
+            combo.setMinimumWidth(215)
+        engine_group = RibbonGroup("Bộ nhận dạng", vbox(
+            hbox(self.ocr_method_combo), hbox(self.detect_method_combo),
+        ))
 
-        ocr_lay.addWidget(self.ocr_method_combo, 2, 0, 1, 2)
-        ocr_lay.addWidget(self.detect_method_combo, 3, 0, 1, 2)
+        self.btn_ocr = tool_button(
+            "ocr", "OCR trang này", app.run_ocr, text="OCR", large=True,
+            desc="Phát hiện vùng chữ và nhận dạng cho trang hiện tại",
+        )
+        self.btn_ocr_all = tool_button(
+            "ocr_all", "OCR tất cả các trang", app.run_ocr_all, text="OCR tất cả", large=True,
+        )
+        self.btn_ocr_all.setMinimumWidth(66)
+        self.btn_import_pdf_text = tool_button(
+            "pdf", "Nhập text OCR từ PDF", app.import_pdf_text, text="Text từ PDF",
+            desc="Đọc text layer từ PDF và ghép vào textbox của project ảnh",
+        )
+        run_group = RibbonGroup("Chạy OCR", hbox(self.btn_ocr, self.btn_ocr_all, vbox(self.btn_import_pdf_text)))
 
-        layout.addWidget(_make_group("OCR", ocr_lay))
+        return build_ribbon_page([lang_group, engine_group, run_group, self._build_manual_group("edit")])
 
-        translate_group = self._build_translate_group()
-        translate_group.setMinimumWidth(560)
-        translate_group.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        layout.addWidget(translate_group)
+    # ── Properties (side panel): background / outline / glow / warp / scope ──
+    def _make_color_button(self, target, title):
+        btn = QPushButton()
+        btn.setFixedSize(34, 22)
+        btn.setProperty("tip_title", title)
+        btn.clicked.connect(lambda: self._pick_color(target, btn))
+        return btn
 
-        layout.addStretch()
-        return tab
+    def _make_segment(self, text):
+        btn = QToolButton()
+        btn.setText(text)
+        btn.setCheckable(True)
+        btn.setProperty("role", "segment")
+        return btn
 
-    # ── Tab: Chỉnh Text ─────────────────────────────────────────
+    @staticmethod
+    def _property_form(rows):
+        panel = QWidget()
+        form = QFormLayout(panel)
+        form.setContentsMargins(0, 0, 0, 0)
+        form.setHorizontalSpacing(8)
+        form.setVerticalSpacing(6)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        for label, field in rows:
+            if label:
+                form.addRow(label, field)
+            else:
+                form.addRow(field)
+        return panel
+
+    def _build_property_widgets(self):
+        # Background
+        self.bg_combo = QComboBox()
+        self.bg_combo.addItems(["Trong suốt", "Có màu nền"])
+        set_tip(self.bg_combo, "Kiểu nền của textbox", desc="Chọn 'Có màu nền' rồi bấm ô màu bên cạnh để đổi màu")
+        self.bg_combo.currentIndexChanged.connect(self._on_bg_changed)
+        self.btn_bg_color = self._make_color_button("bg", "Màu nền")
+        self.btn_bg_color.setEnabled(False)
+        self.shape_combo = QComboBox()
+        self.shape_combo.addItems(["Chữ nhật", "Bo góc", "Elip"])
+        set_tip(self.shape_combo, "Hình dạng nền")
+        self.shape_combo.currentIndexChanged.connect(self._on_shape_changed)
+        self.bg_opacity_spin = SliderSpin(100, 0, 100, "%")
+        set_tip(self.bg_opacity_spin, "Độ mờ nền")
+        self.bg_opacity_spin.valueChanged.connect(self._on_bg_opacity_changed)
+        self.corner_radius_spin = SliderSpin(10, 0, 100, " px")
+        set_tip(self.corner_radius_spin, "Bán kính bo góc")
+        self.corner_radius_spin.valueChanged.connect(self._on_corner_radius_changed)
+        bg_panel = self._property_form([
+            ("Kiểu nền", hbox(self.bg_combo, self.btn_bg_color)),
+            ("Hình dạng", self.shape_combo),
+            ("Độ mờ", self.bg_opacity_spin),
+            ("Bo góc", self.corner_radius_spin),
+        ])
+
+        # Outline
+        self.check_outline = QCheckBox("Bật viền")
+        self.check_outline.setChecked(True)
+        self.check_outline.toggled.connect(self._on_outline_toggled)
+        self.btn_outline_color = self._make_color_button("outline", "Màu viền")
+        self.spin_outline = SliderSpin(4, 1, 50, " px")
+        set_tip(self.spin_outline, "Độ dày viền")
+        self.spin_outline.valueChanged.connect(self._on_outline_thickness_changed)
+        outline_panel = self._property_form([
+            (None, self.check_outline),
+            ("Màu", hbox(self.btn_outline_color, stretch=True)),
+            ("Độ dày", self.spin_outline),
+        ])
+
+        # Glow
+        self.check_glow = QCheckBox("Bật glow")
+        self.check_glow.toggled.connect(self._on_glow_toggled)
+        self.btn_glow_color = self._make_color_button("glow", "Màu glow")
+        self.spin_glow = SliderSpin(10, 1, 100, " px")
+        set_tip(self.spin_glow, "Độ lan của glow")
+        self.spin_glow.valueChanged.connect(self._on_glow_thickness_changed)
+        glow_panel = self._property_form([
+            (None, self.check_glow),
+            ("Màu", hbox(self.btn_glow_color, stretch=True)),
+            ("Độ lan", self.spin_glow),
+        ])
+
+        # Warp
+        self.warp_type_combo = QComboBox()
+        self.warp_type_combo.addItems(["None", "Arc", "Flag", "Bulge", "Twist", "Wave"])
+        set_tip(self.warp_type_combo, "Kiểu biến dạng chữ")
+        self.warp_type_combo.currentIndexChanged.connect(self._on_warp_type_changed)
+        self.warp_amount_spin = SliderSpin(0, -100, 100, "%")
+        set_tip(self.warp_amount_spin, "Mức biến dạng")
+        self.warp_amount_spin.valueChanged.connect(self._on_warp_amount_changed)
+        self.perspective_btn = QToolButton()
+        self.perspective_btn.setText("Perspective")
+        self.perspective_btn.setCheckable(True)
+        set_tip(
+            self.perspective_btn, "Perspective Warp", "Ctrl+T",
+            desc="Chọn textbox rồi kéo 4 góc xanh trên ảnh để bóp méo chữ theo phối cảnh",
+        )
+        self.perspective_btn.toggled.connect(self.app.set_perspective_warp_mode)
+        self.perspective_reset_btn = QToolButton()
+        self.perspective_reset_btn.setText("Đặt lại")
+        set_tip(self.perspective_reset_btn, "Đặt lại Perspective", desc="Đưa 4 góc về hình chữ nhật ban đầu")
+        self.perspective_reset_btn.clicked.connect(self.app.reset_perspective_selected)
+        warp_panel = self._property_form([
+            ("Kiểu", self.warp_type_combo),
+            ("Mức", self.warp_amount_spin),
+            (None, hbox(self.perspective_btn, self.perspective_reset_btn)),
+        ])
+
+        # Scope (applies when no textbox is selected)
+        self.scope_current_btn = self._make_segment("Trang này")
+        self.scope_current_btn.setChecked(True)
+        self.scope_current_btn.clicked.connect(lambda: self._on_scope_button_clicked(
+            self.scope_current_btn, self.scope_all_btn, self.scope_selected_btn, False))
+        
+        self.scope_all_btn = self._make_segment("Toàn bộ trang")
+        self.scope_all_btn.clicked.connect(lambda: self._on_scope_button_clicked(
+            self.scope_all_btn, self.scope_current_btn, self.scope_selected_btn, True))
+        
+        self.scope_selected_btn = self._make_segment("Đang chọn")
+        self.scope_selected_btn.clicked.connect(lambda: self._on_scope_button_clicked(
+            self.scope_selected_btn, self.scope_current_btn, self.scope_all_btn, None))
+        set_tip(self.scope_selected_btn, "Chỉ áp dụng cho textbox đang chọn")
+        set_tip(self.scope_current_btn, "Áp dụng cho mọi textbox của trang này", desc="Dùng khi chưa chọn textbox nào")
+        set_tip(self.scope_all_btn, "Áp dụng cho mọi textbox của mọi trang", desc="Dùng khi chưa chọn textbox nào")
+        self.scope_widget = QWidget()
+        self.scope_widget.setLayout(hbox(
+            self.scope_selected_btn, self.scope_current_btn, self.scope_all_btn, spacing=0,
+        ))
+        # Selecting textboxes always wins over scope, so "Đang chọn" is just an explicit hint.
+        self.property_sections = [
+            ("Nền", bg_panel),
+            ("Viền", outline_panel),
+            ("Glow", glow_panel),
+            ("Biến dạng chữ", warp_panel),
+        ]
+        self._set_color_button_preview(self.btn_bg_color, QColor("#ffffff"))
+        self._set_color_button_preview(self.btn_outline_color, QColor("#000000"))
+        self._set_color_button_preview(self.btn_glow_color, QColor("#ffffff"))
+        self._update_effect_controls_enabled()
+
+    # ── Tab: Văn bản ──────────────────────────────────────────────
+    def _make_format_toggle(self, glyph, title, shortcut, slot, *, bold=False, italic=False, underline=False):
+        btn = QToolButton()
+        btn.setAutoRaise(True)
+        btn.setText(glyph)
+        btn.setCheckable(True)
+        btn.setFixedSize(26, 26)
+        font = btn.font()
+        font.setBold(bold)
+        font.setItalic(italic)
+        font.setUnderline(underline)
+        btn.setFont(font)
+        set_tip(btn, title, shortcut)
+        btn.toggled.connect(slot)
+        return btn
+
+    def _make_align_buttons(self, combo, spec, labels=False):
+        group = QButtonGroup(self)
+        buttons = []
+        for index, (kind, title) in enumerate(spec):
+            btn = QToolButton()
+            btn.setAutoRaise(True)
+            btn.setCheckable(True)
+            if labels:
+                btn.setText(_ALIGN_LABELS[kind])
+                btn.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+                btn.setMinimumHeight(26)
+            else:
+                btn.setFixedSize(26, 26)
+            btn.setIcon(self._make_align_icon(kind))
+            btn.setIconSize(QSize(16, 16))
+            set_tip(btn, title)
+            btn.clicked.connect(lambda _checked=False, i=index: combo.setCurrentIndex(i))
+            group.addButton(btn, index)
+            buttons.append(btn)
+        self._align_groups.append(group)
+        self._align_sets.append((buttons, combo))
+        return buttons
+
     def _build_text_tab(self):
-        tab = QWidget()
-        layout = QHBoxLayout(tab)
-        layout.setContentsMargins(6, 2, 6, 2)
-        layout.setSpacing(6)
+        app = self.app
 
-        layout.addWidget(self._build_display_group("edit"))
-        layout.addWidget(self._build_manual_group("edit"))
-
-        # Font group — two-column layout for breathing room
-        font_outer = QHBoxLayout()
-        font_outer.setContentsMargins(2, 6, 2, 0)
-        font_outer.setSpacing(8)
-
-        # ── Left column: family / size / style ──
-        font_left = QVBoxLayout()
-        font_left.setSpacing(3)
-
-        row_f1 = QHBoxLayout()
-        row_f1.setContentsMargins(0, 2, 0, 0)
-        row_f1.setSpacing(4)
         self.font_combo = QFontComboBox()
         self.font_combo.setFontFilters(QFontComboBox.FontFilter.ScalableFonts)
-        self.font_combo.setCurrentFont(QFont("Comic Sans MS"))
-        self.font_combo.setMinimumWidth(72)
-        self.font_combo.setMaximumWidth(88)
+        self.font_combo.setCurrentFont(QFont(DEFAULT_FONT_FAMILY))
+        self.font_combo.setMinimumWidth(150)
+        self.font_combo.setMaximumWidth(170)
+        set_tip(self.font_combo, "Phông chữ", desc="Rê chuột để xem trước, nhấp để áp dụng")
+        self.font_combo.activated.connect(self._on_font_activated)
         self.font_combo.currentFontChanged.connect(self._on_font_changed)
         self.font_combo.view().installEventFilter(self)
         self.font_combo.view().viewport().installEventFilter(self)
@@ -350,359 +769,290 @@ class RibbonWidget(QTabWidget):
         except Exception:
             pass
         try:
-            self.font_combo.textHighlighted.connect(self._preview_font_family)
+            self.font_combo.textHighlighted.connect(self._on_font_highlighted)
         except Exception:
             pass
-        row_f1.addWidget(self.font_combo)
 
         self.size_spin = ThicknessButton(12, 1, 500)
+        set_tip(self.size_spin, "Cỡ chữ", "[ / ]", "Nhấp để nhập số hoặc kéo thanh trượt")
         self.size_spin.valueChanged.connect(self._on_size_changed)
-        row_f1.addWidget(self.size_spin)
 
-        self.btn_text_color = QPushButton()
-        self.btn_text_color.setFixedSize(24, 22)
-        self.btn_text_color.setToolTip("Màu chữ")
+        self.bold_check = self._make_format_toggle("B", "In đậm", "Ctrl+B", self._on_bold_toggled, bold=True)
+        self.italic_check = self._make_format_toggle("I", "In nghiêng", "Ctrl+I", self._on_italic_toggled, italic=True)
+        self.underline_check = self._make_format_toggle(
+            "U", "Gạch chân", "Ctrl+U", self._on_underline_toggled, underline=True,
+        )
+        self.btn_text_color = QToolButton()
+        self.btn_text_color.setAutoRaise(True)
+        self.btn_text_color.setFixedSize(80, 26)
+        self.btn_text_color.setText("Màu chữ")
+        self.btn_text_color.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
+        self.btn_text_color.setProperty("tip_title", "Màu chữ")
         self.btn_text_color.clicked.connect(lambda: self._pick_color("text", self.btn_text_color))
-        row_f1.addWidget(self.btn_text_color)
-        row_f1.addStretch()
-
-        font_left.addLayout(row_f1)
-
-        row_f2 = QHBoxLayout()
-        row_f2.setSpacing(4)
-        row_f2.setContentsMargins(0, 1, 0, 0)
-        font_left.addLayout(row_f2)
-
-        row_f3 = QHBoxLayout()
-        row_f3.setSpacing(4)
-        self.bold_check = QToolButton()
-        self.bold_check.setText("B")
-        self.bold_check.setCheckable(True)
-        self.bold_check.setToolTip("Bold")
-        self.bold_check.toggled.connect(self._on_bold_toggled)
-        row_f3.addWidget(self.bold_check)
-
-        self.italic_check = QToolButton()
-        self.italic_check.setText("I")
-        self.italic_check.setCheckable(True)
-        self.italic_check.setToolTip("Italic")
-        self.italic_check.toggled.connect(self._on_italic_toggled)
-        row_f3.addWidget(self.italic_check)
-
-        self.underline_check = QToolButton()
-        self.underline_check.setText("U")
-        self.underline_check.setCheckable(True)
-        self.underline_check.setToolTip("Underline")
-        self.underline_check.toggled.connect(self._on_underline_toggled)
-        row_f3.addWidget(self.underline_check)
-
-        self.vertical_text_check = QCheckBox("Dọc")
-        self.vertical_text_check.setToolTip("Chữ dọc")
+        self.vertical_text_check = tool_button("vertical_text", "Chữ dọc", checkable=True, text="Chữ dọc")
         self.vertical_text_check.toggled.connect(self._on_vertical_text_toggled)
-        row_f3.addWidget(self.vertical_text_check)
-        row_f3.addStretch()
-        font_left.addLayout(row_f3)
+        font_group = RibbonGroup("Phông chữ", vbox(
+            hbox(self.font_combo, self.size_spin),
+            hbox(
+                self.bold_check, self.italic_check, self.underline_check,
+                self.btn_text_color, self.vertical_text_check,
+            ),
+        ))
 
-        font_left.addStretch()
-
-        # ── Vertical separator ──
-        sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.VLine)
-        sep.setFrameShadow(QFrame.Shadow.Sunken)
-
-        # ── Right column: alignment / warp ──
-        font_right = QVBoxLayout()
-        font_right.setSpacing(3)
-
-        row_f4 = QHBoxLayout()
-        row_f4.setSpacing(4)
-        self.h_align_combo = QComboBox()
+        # Combos stay hidden as the backing state for existing logic and style presets.
+        self._align_groups = []
+        self._align_sets = []
+        self.h_align_combo = QComboBox(self)
         self.h_align_combo.addItems(["Trái", "Giữa", "Phải", "Justify"])
         self.h_align_combo.currentIndexChanged.connect(self._on_h_align_changed)
-        self.h_align_combo.currentIndexChanged.connect(lambda _: self._refresh_align_button_icon())
-        self.v_align_combo = QComboBox()
+        self.h_align_combo.currentIndexChanged.connect(lambda _: self._refresh_align_buttons())
+        self.v_align_combo = QComboBox(self)
         self.v_align_combo.addItems(["Trên", "Giữa", "Dưới"])
         self.v_align_combo.currentIndexChanged.connect(self._on_v_align_changed)
-        self.v_align_combo.currentIndexChanged.connect(lambda _: self._refresh_align_button_icon())
-
-        # Keep combos hidden as backing state for existing logic/presets.
+        self.v_align_combo.currentIndexChanged.connect(lambda _: self._refresh_align_buttons())
         self.h_align_combo.hide()
         self.v_align_combo.hide()
+        self._v_align_buttons = self._make_align_buttons(self.v_align_combo, _V_ALIGN_SPEC, labels=True)
+        self._h_align_buttons = self._make_align_buttons(self.h_align_combo, _H_ALIGN_SPEC, labels=True)
+        align_group = RibbonGroup("Căn lề", vbox(
+            hbox(*self._v_align_buttons), hbox(*self._h_align_buttons),
+        ))
 
-        self.align_menu_btn = QToolButton()
-        self.align_menu_btn.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        self.align_menu_btn.setToolTip("Chọn Align")
-        align_menu = QMenu(self.align_menu_btn)
+        self.btn_group_boxes = tool_button(
+            "merge", "Gộp textbox đang chọn", app.group_selected, shortcut="G", text="Gộp",
+            desc="Gộp các textbox đã chọn thành một",
+        )
+        self.split_btn_edit = tool_button(
+            "split", "Tách textbox", app.split_selected, shortcut="Shift+G", text="Tách",
+            desc="Tách textbox đang chọn thành hai, vẫn dùng chung một mask",
+        )
+        self.btn_delete_boxes = tool_button(
+            "trash", "Xóa textbox đang chọn", app.delete_selected_action, shortcut="Delete", text="Xóa",
+        )
+        box_group = RibbonGroup("Textbox", vbox(
+            hbox(self.btn_group_boxes), hbox(self.split_btn_edit), hbox(self.btn_delete_boxes),
+        ))
 
-        action_left = align_menu.addAction(self._make_align_icon("left"), "Canh trái")
-        action_center = align_menu.addAction(self._make_align_icon("center"), "Canh giữa")
-        action_right = align_menu.addAction(self._make_align_icon("right"), "Canh phải")
-        action_justify = align_menu.addAction(self._make_align_icon("justify"), "Canh đều")
-        align_menu.addSeparator()
-        action_top = align_menu.addAction(self._make_align_icon("top"), "Canh trên")
-        action_middle = align_menu.addAction(self._make_align_icon("middle"), "Canh giữa dọc")
-        action_bottom = align_menu.addAction(self._make_align_icon("bottom"), "Canh dưới")
+        text_columns_menu = QMenu(self)
+        clear_menu = text_columns_menu.addMenu("Xóa toàn bộ")
+        for slot_index, label in enumerate(("Văn bản gốc", "Bản dịch 1", "Bản dịch 2")):
+            clear_menu.addAction(label).triggered.connect(
+                lambda checked=False, s=slot_index: app.clear_all_text_slot(s)
+            )
+        move_menu = text_columns_menu.addMenu("Di chuyển toàn bộ")
+        labels = ("Gốc", "Dịch 1", "Dịch 2")
+        for source_slot, target_slot in ((0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)):
+            move_menu.addAction(f"{labels[source_slot]} → {labels[target_slot]}").triggered.connect(
+                lambda checked=False, source=source_slot, target=target_slot:
+                app.move_all_text_slot(source, target)
+            )
+        self.text_columns_btn = tool_button(
+            "columns", "Quản lý cột", menu=text_columns_menu, text="Quản lý cột",
+            desc="Xóa hoặc di chuyển toàn bộ nội dung giữa các cột Gốc / Dịch 1 / Dịch 2",
+        )
 
-        action_left.triggered.connect(lambda: self.h_align_combo.setCurrentIndex(0))
-        action_center.triggered.connect(lambda: self.h_align_combo.setCurrentIndex(1))
-        action_right.triggered.connect(lambda: self.h_align_combo.setCurrentIndex(2))
-        action_justify.triggered.connect(lambda: self.h_align_combo.setCurrentIndex(3))
-        action_top.triggered.connect(lambda: self.v_align_combo.setCurrentIndex(0))
-        action_middle.triggered.connect(lambda: self.v_align_combo.setCurrentIndex(1))
-        action_bottom.triggered.connect(lambda: self.v_align_combo.setCurrentIndex(2))
+        text_case_menu = QMenu(self)
+        scopes = (("selected", "Textbox đang chọn"), ("page", "Trang này"), ("all", "Toàn bộ trang"))
+        for mode, mode_label in (("upper", "UPPER CASE"), ("lower", "lower case"), ("proper", "Proper Case")):
+            mode_menu = text_case_menu.addMenu(mode_label)
+            for scope, scope_label in scopes:
+                mode_menu.addAction(scope_label).triggered.connect(
+                    lambda checked=False, m=mode, sc=scope: app.change_text_case(m, sc)
+                )
+        self.text_case_btn = tool_button(
+            "case", "Đổi kiểu chữ", menu=text_case_menu, text="Kiểu chữ",
+            desc="UPPER CASE, lower case hoặc Proper Case cho cột đang hiển thị",
+        )
+        convert_group = RibbonGroup("Chuyển đổi", vbox(hbox(self.text_case_btn), hbox(self.text_columns_btn)))
 
-        self.align_menu_btn.setMenu(align_menu)
-        row_f4.addWidget(self.align_menu_btn)
-        row_f4.addStretch()
-        font_right.addLayout(row_f4)
-
-        row_f5 = QHBoxLayout()
-        row_f5.setSpacing(4)
-        row_f5.addWidget(QLabel("W"))
-        self.warp_type_combo = QComboBox()
-        self.warp_type_combo.addItems(["None", "Arc", "Flag", "Bulge", "Twist", "Wave"])
-        self.warp_type_combo.setMinimumWidth(72)
-        self.warp_type_combo.currentIndexChanged.connect(self._on_warp_type_changed)
-        row_f5.addWidget(self.warp_type_combo)
-        font_right.addLayout(row_f5)
-
-        row_f6 = QHBoxLayout()
-        row_f6.setSpacing(4)
-        row_f6.addWidget(QLabel("%"))
-        self.warp_amount_spin = ThicknessButton(0, -100, 100)
-        self.warp_amount_spin.valueChanged.connect(self._on_warp_amount_changed)
-        row_f6.addWidget(self.warp_amount_spin)
-        font_right.addLayout(row_f6)
-
-        font_right.addStretch()
-
-        font_outer.addLayout(font_left)
-        font_outer.addWidget(sep)
-        font_outer.addLayout(font_right)
-        font_group = _make_group("Font", font_outer)
-        font_group.setMinimumWidth(340)
-        font_group.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Preferred)
-        layout.addWidget(font_group)
-
-        # Background group
-        bg_lay = QVBoxLayout()
-        row_b1 = QHBoxLayout()
-        self.bg_combo = QComboBox()
-        self.bg_combo.addItems(["Trong suốt", "Nền Trắng", "Tùy chỉnh màu"])
-        self.bg_combo.currentIndexChanged.connect(self._on_bg_changed)
-        row_b1.addWidget(self.bg_combo)
-        self.btn_bg_color = QPushButton()
-        self.btn_bg_color.setFixedSize(24, 22)
-        self.btn_bg_color.clicked.connect(lambda: self._pick_color("bg", self.btn_bg_color))
-        self.btn_bg_color.setEnabled(False)
-        row_b1.addWidget(self.btn_bg_color)
-        bg_lay.addLayout(row_b1)
-
-        row_b2 = QHBoxLayout()
-        row_b2.addWidget(QLabel("Sh"))
-        self.shape_combo = QComboBox()
-        self.shape_combo.addItems(["Chữ nhật", "Bo góc", "Elip"])
-        self.shape_combo.setToolTip("Hình dạng nền")
-        self.shape_combo.currentIndexChanged.connect(self._on_shape_changed)
-        row_b2.addWidget(self.shape_combo)
-        bg_lay.addLayout(row_b2)
-
-        row_b3 = QHBoxLayout()
-        row_b3.addWidget(QLabel("Op"))
-        self.bg_opacity_spin = ThicknessButton(100, 0, 100)
-        self.bg_opacity_spin.setToolTip("Độ mờ nền")
-        self.bg_opacity_spin.valueChanged.connect(self._on_bg_opacity_changed)
-        row_b3.addWidget(self.bg_opacity_spin)
-        row_b3.addWidget(QLabel("R"))
-        self.corner_radius_spin = ThicknessButton(10, 0, 100)
-        self.corner_radius_spin.setToolTip("Bo góc")
-        self.corner_radius_spin.valueChanged.connect(self._on_corner_radius_changed)
-        row_b3.addWidget(self.corner_radius_spin)
-        bg_lay.addLayout(row_b3)
-        layout.addWidget(_make_group("Nền", bg_lay))
-
-        # Outline/Glow group
-        fx_lay = QVBoxLayout()
-        row_o = QHBoxLayout()
-        self.check_outline = QCheckBox("O")
-        self.check_outline.setToolTip("Viền")
-        self.check_outline.setChecked(True)
-        self.check_outline.toggled.connect(self._on_outline_toggled)
-        row_o.addWidget(self.check_outline)
-        self.btn_outline_color = QPushButton()
-        self.btn_outline_color.setFixedSize(24, 22)
-        self.btn_outline_color.clicked.connect(lambda: self._pick_color("outline", self.btn_outline_color))
-        row_o.addWidget(self.btn_outline_color)
-        self.spin_outline = ThicknessButton(4, 1, 50)
-        self.spin_outline.valueChanged.connect(self._on_outline_thickness_changed)
-        row_o.addWidget(self.spin_outline)
-        fx_lay.addLayout(row_o)
-
-        row_g = QHBoxLayout()
-        self.check_glow = QCheckBox("G")
-        self.check_glow.setToolTip("Glow")
-        self.check_glow.toggled.connect(self._on_glow_toggled)
-        row_g.addWidget(self.check_glow)
-        self.btn_glow_color = QPushButton()
-        self.btn_glow_color.setFixedSize(24, 22)
-        self.btn_glow_color.clicked.connect(lambda: self._pick_color("glow", self.btn_glow_color))
-        row_g.addWidget(self.btn_glow_color)
-        self.spin_glow = ThicknessButton(10, 1, 100)
-        self.spin_glow.valueChanged.connect(self._on_glow_thickness_changed)
-        row_g.addWidget(self.spin_glow)
-        fx_lay.addLayout(row_g)
-        layout.addWidget(_make_group("Hiệu ứng", fx_lay))
-
-        # Scope group (Trang này / Toàn bộ / Đang chọn)
-        scope_lay = QVBoxLayout()
-        scope_lay.setSpacing(2)
-        row_scope = QVBoxLayout()
-        row_scope.setSpacing(2)
-        self.scope_current_btn = QPushButton("Trang này")
-        self.scope_current_btn.setCheckable(True)
-        self.scope_current_btn.setChecked(True)
-        self.scope_current_btn.clicked.connect(lambda: self._on_scope_button_clicked(
-            self.scope_current_btn, self.scope_all_btn, self.scope_selected_btn, False))
-        row_scope.addWidget(self.scope_current_btn)
-        
-        self.scope_all_btn = QPushButton("Toàn bộ trang")
-        self.scope_all_btn.setCheckable(True)
-        self.scope_all_btn.clicked.connect(lambda: self._on_scope_button_clicked(
-            self.scope_all_btn, self.scope_current_btn, self.scope_selected_btn, True))
-        row_scope.addWidget(self.scope_all_btn)
-        
-        self.scope_selected_btn = QPushButton("Đang chọn")
-        self.scope_selected_btn.setCheckable(True)
-        self.scope_selected_btn.clicked.connect(lambda: self._on_scope_button_clicked(
-            self.scope_selected_btn, self.scope_current_btn, self.scope_all_btn, None))
-        row_scope.addWidget(self.scope_selected_btn)
-        scope_lay.addLayout(row_scope)
-        layout.addWidget(_make_group("Phạm vi", scope_lay))
-
-        # Style presets group
-        style_lay = QVBoxLayout()
-        style_lay.setSpacing(4)
-        self.style_preset_combo = QComboBox()
+        self.style_preset_combo = StyleCombo()
+        self.style_preset_combo.setMinimumWidth(150)
+        set_tip(
+            self.style_preset_combo, "Thư viện style",
+            desc="Bấm để xem mọi style, bấm một style để áp dụng; chuột phải để sửa, đổi tên, xóa",
+        )
+        self.style_preset_combo.popup_requested.connect(self._show_style_gallery)
         self._refresh_style_presets()
         self.style_preset_combo.currentTextChanged.connect(self._on_style_preset_changed)
-        style_lay.addWidget(self.style_preset_combo)
-        row_s = QHBoxLayout()
-        self.btn_apply_style = QPushButton("Áp style")
-        self.btn_apply_style.clicked.connect(self._apply_selected_style_preset)
-        row_s.addWidget(self.btn_apply_style)
-        btn_save_s = QPushButton("Lưu Style")
-        btn_save_s.clicked.connect(self._save_style)
-        btn_del_s = QPushButton("Xóa")
-        btn_del_s.setStyleSheet("color: #e74c3c;")
-        btn_del_s.clicked.connect(self._delete_style)
-        row_s.addWidget(btn_save_s)
-        row_s.addWidget(btn_del_s)
-        style_lay.addLayout(row_s)
-        self._update_style_buttons_state()
-        layout.addWidget(_make_group("Style", style_lay))
+        btn_new_style = tool_button(
+            "save", "Tạo style…", self.create_style_from_selection, text="Tạo style",
+            desc="Lưu định dạng của textbox đang chọn thành style mới (đặt tên, phím tắt, có áp dụng cỡ chữ hay không)",
+        )
+        style_group = RibbonGroup("Style", vbox(hbox(self.style_preset_combo), hbox(btn_new_style)))
 
-        # Page sync group (manual index shift for mismatched page sets)
-        page_sync_lay = QVBoxLayout()
-        page_sync_lay.setSpacing(3)
-        self.btn_shift_forward = QPushButton("Từ trang này tiến lên")
-        self.btn_shift_forward.setToolTip("Trang hiện tại sẽ thành rỗng, các trang sau lùi về 1 bậc (Ctrl+Shift+PageDown)")
-        self.btn_shift_forward.clicked.connect(self.app.shift_page_data_forward)
-        page_sync_lay.addWidget(self.btn_shift_forward)
-
-        self.btn_shift_back = QPushButton("Từ trang này lùi về")
-        self.btn_shift_back.setToolTip("Trang hiện tại nhận dữ liệu từ trang sau, các trang dưới tiến lên 1 bậc (Ctrl+Shift+PageUp)")
-        self.btn_shift_back.clicked.connect(self.app.shift_page_data_backward)
-        page_sync_lay.addWidget(self.btn_shift_back)
-
-        layout.addWidget(_make_group("Đồng bộ trang", page_sync_lay))
-
-        # Initialize color preview on color buttons
+        arrange_group = self._build_arrange_group()
+        self._build_panel_text_sections()
         self._set_color_button_preview(self.btn_text_color, QColor("#000000"))
-        self._set_color_button_preview(self.btn_bg_color, QColor("#ffffff"))
-        self._set_color_button_preview(self.btn_outline_color, QColor("#000000"))
-        self._set_color_button_preview(self.btn_glow_color, QColor("#ffffff"))
-        self._refresh_align_button_icon()
+        self._refresh_align_buttons()
+        return build_ribbon_page([font_group, align_group, box_group, arrange_group, convert_group, style_group])
 
-        layout.addStretch()
-        return tab
+    def _make_arrange_buttons(self, labels=False):
+        """Fresh buttons each call: one set for the ribbon, one for the side panel."""
+        app = self.app
+        align_specs = (
+            ("align_left", "Căn trái", "left", "Trái"),
+            ("align_hcenter", "Căn giữa theo chiều ngang", "hcenter", "Giữa"),
+            ("align_right", "Căn phải", "right", "Phải"),
+            ("align_top", "Căn trên", "top", "Trên"),
+            ("align_vcenter", "Căn giữa theo chiều dọc", "vcenter", "Giữa"),
+            ("align_bottom", "Căn dưới", "bottom", "Dưới"),
+        )
+        desc = "Chọn 1 textbox: căn theo trang. Chọn nhiều textbox: căn theo nhau."
+        align = [
+            tool_button(
+                icon_name, title, lambda _checked=False, m=mode: app.align_selected_blocks(m), desc=desc,
+                text=label if labels else "",
+            )
+            for icon_name, title, mode, label in align_specs
+        ]
+        distribute = [
+            tool_button(
+                "distribute_h", "Phân bố đều theo chiều ngang",
+                lambda _checked=False: app.distribute_selected_blocks("h"), desc="Cần chọn từ 3 textbox",
+                text="Đều ngang" if labels else "",
+            ),
+            tool_button(
+                "distribute_v", "Phân bố đều theo chiều dọc",
+                lambda _checked=False: app.distribute_selected_blocks("v"), desc="Cần chọn từ 3 textbox",
+                text="Đều dọc" if labels else "",
+            ),
+        ]
+        order_specs = (
+            ("bring_front", "Đưa lên trên cùng", "front", "Đầu"),
+            ("bring_forward", "Đưa lên một lớp", "forward", "Lên"),
+            ("send_backward", "Đưa xuống một lớp", "backward", "Xuống"),
+            ("send_back", "Đưa xuống dưới cùng", "back", "Cuối"),
+        )
+        order = [
+            tool_button(
+                icon_name, title, lambda _checked=False, m=mode: app.reorder_selected_blocks(m),
+                desc="Thứ tự lớp của textbox và mask đang chọn: lớp ở dưới bị lớp ở trên che", text=label if labels else "",
+            )
+            for icon_name, title, mode, label in order_specs
+        ]
+        return align, distribute, order
+
+    def _build_arrange_group(self):
+        align, distribute, order = self._make_arrange_buttons()
+        return RibbonGroup("Sắp xếp", vbox(
+            hbox(*align[:3], distribute[0]), hbox(*align[3:], distribute[1]), hbox(*order),
+        ))
+
+    def _build_panel_text_sections(self):
+        """Side-panel twins of the font size, text color and alignment controls."""
+        self.panel_size_spin = SliderSpin(self.size_spin.value(), 1, 500, " pt")
+        set_tip(self.panel_size_spin, "Cỡ chữ", "[ / ]")
+        self.panel_size_spin.valueChanged.connect(self.size_spin.setValue)
+        self.size_spin.valueChanged.connect(self._sync_panel_text_controls)
+
+        self.panel_text_color_btn = self._make_color_button("text", "Màu chữ")
+        self.text_opacity_spin = SliderSpin(0, 0, 100, "%")
+        set_tip(
+            self.text_opacity_spin, "Độ trong suốt của chữ",
+            desc="Chữ trong suốt để lộ ảnh bên dưới; viền và glow vẫn giữ màu ở quanh chữ",
+        )
+        self.text_opacity_spin.valueChanged.connect(self._on_text_opacity_changed)
+        h_buttons = self._make_align_buttons(self.h_align_combo, _H_ALIGN_SPEC)
+        v_buttons = self._make_align_buttons(self.v_align_combo, _V_ALIGN_SPEC)
+        text_panel = self._property_form([
+            ("Cỡ chữ", self.panel_size_spin),
+            ("Màu chữ", hbox(self.panel_text_color_btn, stretch=True)),
+            ("Trong suốt", self.text_opacity_spin),
+            ("Căn ngang", hbox(*h_buttons, stretch=True)),
+            ("Căn dọc", hbox(*v_buttons, stretch=True)),
+        ])
+
+        align, distribute, order = self._make_arrange_buttons()
+        arrange_panel = self._property_form([
+            ("Căn lề", hbox(*align, stretch=True)),
+            ("Phân bố", hbox(*distribute, stretch=True)),
+            ("Thứ tự lớp", hbox(*order, stretch=True)),
+        ])
+        self.property_sections[:0] = [("Văn bản", text_panel), ("Sắp xếp textbox", arrange_panel)]
+
+    def _sync_panel_text_controls(self, *_args):
+        panel = getattr(self, "panel_size_spin", None)
+        if panel is None:
+            return
+        panel.blockSignals(True)
+        panel.setValue(self.size_spin.value())
+        panel.setMixed(self.size_spin.isMixed())
+        panel.blockSignals(False)
 
     def _build_mask_tab(self):
-        tab = QWidget()
-        layout = QHBoxLayout(tab)
-        layout.setContentsMargins(6, 2, 6, 2)
-        layout.setSpacing(6)
-
-        layout.addWidget(self._build_mask_group())
-        layout.addStretch()
-        return tab
+        return build_ribbon_page([
+            self._build_mask_mode_group(),
+            self._build_mask_tool_group(),
+            self._build_mask_settings_group(),
+            self._build_mask_actions_group(),
+            self._build_mask_contour_group(),
+        ])
 
     def _build_display_group(self, key):
-        disp_lay = QVBoxLayout()
-        disp_lay.setSpacing(2)
-
-        display_row = QHBoxLayout()
-        display_row.setSpacing(4)
+        """Segmented Gốc / Dịch 1 / Dịch 2 switch shown in the tab-bar corner."""
         display_group = QButtonGroup(self)
-
-        col_lang = QVBoxLayout()
-        col_lang.setSpacing(2)
-
-        btn_orig = QPushButton("Gốc")
-        btn_trans1 = QPushButton("Dịch 1")
-        btn_trans2 = QPushButton("Dịch 2")
-        for i, btn in enumerate((btn_orig, btn_trans1, btn_trans2)):
-            btn.setCheckable(True)
+        buttons = []
+        for i, (text, tip, keys) in enumerate((
+            ("Gốc", "Hiển thị văn bản gốc", "Ctrl+~"),
+            ("Dịch 1", "Hiển thị bản dịch 1", "Ctrl+Shift+1"),
+            ("Dịch 2", "Hiển thị bản dịch 2", "Ctrl+Shift+2"),
+        )):
+            btn = self._make_segment(text)
+            set_tip(btn, tip, keys, "Bấm lại lần nữa để ẩn mask và textbox, chỉ xem ảnh gốc")
             display_group.addButton(btn, i)
-            col_lang.addWidget(btn)
-
-        col_toggles = QVBoxLayout()
-        col_toggles.setSpacing(2)
-
+            buttons.append(btn)
         display_group.idClicked.connect(self.app.on_display_lang_changed)
 
-        textbox_btn = QPushButton("Hiện Textbox")
-        textbox_btn.setCheckable(True)
-        textbox_btn.setChecked(True)
-        textbox_btn.clicked.connect(self.app.toggle_textboxes)
-        col_toggles.addWidget(textbox_btn)
-
-        mask_btn = QPushButton("Hiện Mask")
-        mask_btn.setCheckable(True)
-        mask_btn.setChecked(True)
-        mask_btn.clicked.connect(self.app.toggle_masking)
-        col_toggles.addWidget(mask_btn)
-
-        mirror_btn = QPushButton("Mirror")
-        mirror_btn.clicked.connect(self.app.mirror_textboxes_current_page)
-        mirror_btn.setToolTip("Đối xứng vị trí textbox/mask theo trục dọc của ảnh hiện tại")
-        col_toggles.addWidget(mirror_btn)
-
-        display_row.addLayout(col_lang)
-        display_row.addLayout(col_toggles)
-        disp_lay.addLayout(display_row)
-
         setattr(self, f"display_group_{key}", display_group)
-        setattr(self, f"display_btn_orig_{key}", btn_orig)
-        setattr(self, f"display_btn_trans1_{key}", btn_trans1)
-        setattr(self, f"display_btn_trans2_{key}", btn_trans2)
-        setattr(self, f"textbox_btn_{key}", textbox_btn)
-        setattr(self, f"mask_btn_{key}", mask_btn)
-        setattr(self, f"mirror_btn_{key}", mirror_btn)
-
-        # Backward compatibility aliases used in main_window
+        setattr(self, f"display_btn_orig_{key}", buttons[0])
+        setattr(self, f"display_btn_trans1_{key}", buttons[1])
+        setattr(self, f"display_btn_trans2_{key}", buttons[2])
         if key == "edit":
             self.display_group = display_group
-            self.textbox_btn = textbox_btn
-            self.mask_btn = mask_btn
 
         self.set_display_index(self.app.display_lang_index)
 
-        return _make_group("Hiển thị", disp_lay)
+        strip = QWidget()
+        strip.setLayout(hbox(*buttons, spacing=0))
+        return strip
 
-    def set_display_index(self, index):
-        idx = max(0, min(2, int(index)))
+    def _build_move_scope_group(self, key):
+        """Toggle whether dragging/nudging moves the textbox, its mask, or both."""
+        group = QButtonGroup(self)
+        specs = (
+            ("move_both", "Di chuyển cả textbox và mask", "Cả hai"),
+            ("move_mask", "Chỉ di chuyển mask", "Mask"),
+            ("move_textbox", "Chỉ di chuyển textbox", "Textbox"),
+        )
+        buttons = []
+        for i, (icon_name, title, label) in enumerate(specs):
+            btn = tool_button(
+                icon_name, title, checkable=True, text=label,
+                desc="Áp dụng khi kéo chuột, phím mũi tên và copy (Ctrl+C/V, Ctrl+kéo thả)",
+            )
+            group.addButton(btn, i)
+            buttons.append(btn)
+        buttons[2].setChecked(True)  # moving the text box alone is the default
+        group.idClicked.connect(self._on_move_scope_selected)
+
+        setattr(self, f"move_scope_group_{key}", group)
+        setattr(self, f"move_scope_both_btn_{key}", buttons[0])
+        setattr(self, f"move_scope_mask_btn_{key}", buttons[1])
+        setattr(self, f"move_scope_textbox_btn_{key}", buttons[2])
+
+        if key == "edit":
+            self.move_scope_group = group
+
+        return RibbonGroup("Di chuyển", vbox(hbox(*buttons)))
+
+    def _on_move_scope_selected(self, mode_id):
+        modes = {0: "both", 1: "mask", 2: "textbox"}
+        self.app.set_move_scope_mode(modes.get(int(mode_id), "both"))
+
+    def set_move_scope_mode(self, mode):
+        idx = {"both": 0, "mask": 1, "textbox": 2}.get(str(mode).lower(), 0)
         for key in ("edit", "ai"):
-            group = getattr(self, f"display_group_{key}", None)
+            group = getattr(self, f"move_scope_group_{key}", None)
             if not group:
                 continue
             btn = group.button(idx)
@@ -712,33 +1062,41 @@ class RibbonWidget(QTabWidget):
             btn.setChecked(True)
             btn.blockSignals(False)
 
+    def set_display_index(self, index):
+        for key in ("edit", "ai"):
+            group = getattr(self, f"display_group_{key}", None)
+            if not group:
+                continue
+            if index is None:
+                # Image-only view: no column button is active.
+                group.setExclusive(False)
+                for btn in group.buttons():
+                    btn.blockSignals(True)
+                    btn.setChecked(False)
+                    btn.blockSignals(False)
+                group.setExclusive(True)
+                continue
+            btn = group.button(max(0, min(2, int(index))))
+            if not btn:
+                continue
+            btn.blockSignals(True)
+            btn.setChecked(True)
+            btn.blockSignals(False)
+
     def _build_manual_group(self, key):
-        manual_lay = QVBoxLayout()
-        manual_lay.setSpacing(2)
-
-        manual_btn = QPushButton("Chọn vùng OCR thủ công")
-        manual_btn.setCheckable(True)
-        manual_btn.clicked.connect(self.app.toggle_manual_mode)
-        manual_lay.addWidget(manual_btn)
-
-        tool_row = QHBoxLayout()
-        tool_row.setSpacing(2)
-        tool_row.addWidget(QLabel("Kiểu:"))
-
+        manual_btn = tool_button(
+            "select_region", "Chọn vùng OCR thủ công", self.app.toggle_manual_mode,
+            shortcut="Giữ M", text="Chọn vùng", large=True, checkable=True,
+            desc="Kéo trên ảnh để chọn vùng chữ rồi OCR riêng vùng đó",
+        )
+        manual_btn.setMinimumWidth(62)
         tool_group = QButtonGroup(self)
-        rect_btn = QPushButton("Rectangle")
-        rect_btn.setCheckable(True)
-        lasso_btn = QPushButton("Lasso")
-        lasso_btn.setCheckable(True)
+        rect_btn = tool_button("rect", "Chọn vùng hình chữ nhật", checkable=True, text="Chữ nhật")
+        lasso_btn = tool_button("lasso", "Chọn vùng tự do (Lasso)", checkable=True, text="Tự do")
         tool_group.addButton(rect_btn, 0)
         tool_group.addButton(lasso_btn, 1)
         tool_group.idClicked.connect(self._on_manual_tool_selected)
         rect_btn.setChecked(True)
-
-        tool_row.addWidget(rect_btn)
-        tool_row.addWidget(lasso_btn)
-        tool_row.addStretch()
-        manual_lay.addLayout(tool_row)
 
         setattr(self, f"manual_btn_{key}", manual_btn)
         setattr(self, f"manual_tool_group_{key}", tool_group)
@@ -750,80 +1108,22 @@ class RibbonWidget(QTabWidget):
             self.manual_rect_btn = rect_btn
             self.manual_lasso_btn = lasso_btn
 
-        return _make_group("OCR Thủ công", manual_lay)
+        return RibbonGroup("Vùng thủ công", hbox(manual_btn, vbox(rect_btn, lasso_btn)))
 
     def _make_align_icon(self, kind):
-        pix = QPixmap(16, 16)
-        pix.fill(Qt.GlobalColor.transparent)
-        p = QPainter(pix)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, False)
-        pen = QColor("#2d3748")
-        p.setPen(pen)
+        return align_icon(kind)
 
-        if kind in ("left", "center", "right", "justify"):
-            ys = [3, 6, 9, 12]
-            widths = {
-                "left": [9, 7, 10, 6],
-                "center": [9, 7, 10, 6],
-                "right": [9, 7, 10, 6],
-                "justify": [10, 10, 10, 10],
-            }[kind]
-            for y, w in zip(ys, widths):
-                if kind == "left" or kind == "justify":
-                    x1 = 2
-                elif kind == "center":
-                    x1 = (16 - w) // 2
-                else:
-                    x1 = 14 - w
-                p.drawLine(x1, y, x1 + w, y)
-        else:
-            # Vertical align icons: simple text box with marker bar.
-            p.drawRect(3, 2, 10, 12)
-            if kind == "top":
-                p.drawLine(4, 4, 12, 4)
-            elif kind == "middle":
-                p.drawLine(4, 8, 12, 8)
-            else:
-                p.drawLine(4, 12, 12, 12)
+    def _refresh_align_buttons(self):
+        for buttons, combo in getattr(self, "_align_sets", ()):
+            index = combo.currentIndex()
+            if 0 <= index < len(buttons):
+                buttons[index].setChecked(True)
 
-        p.end()
-        return QIcon(pix)
-
-    def _refresh_align_button_icon(self):
-        if not hasattr(self, "align_menu_btn"):
-            return
-        idx = self.h_align_combo.currentIndex() if hasattr(self, "h_align_combo") else 1
-        h_kind = {0: "left", 1: "center", 2: "right", 3: "justify"}.get(idx, "center")
-        self.align_menu_btn.setIcon(self._make_align_icon(h_kind))
-        self.align_menu_btn.setIconSize(QSize(16, 16))
-
-    def _build_translate_group(self):
+    # ── Tab: Dịch ─────────────────────────────────────────────────
+    def _build_translate_tab(self):
         from .translator import STYLE_PRESETS, GEMINI_MODELS, PROVIDERS
-        translate_lay = QVBoxLayout()
-        translate_lay.setSpacing(6)
+        app = self.app
 
-        top_grid = QGridLayout()
-        top_grid.setHorizontalSpacing(10)
-        top_grid.setVerticalSpacing(4)
-
-        col_lang = QVBoxLayout()
-        col_lang.setSpacing(6)
-        col_provider = QVBoxLayout()
-        col_provider.setSpacing(6)
-        col_style = QVBoxLayout()
-        col_style.setSpacing(6)
-        col_actions = QVBoxLayout()
-        col_actions.setSpacing(6)
-
-        self.provider_combo = QComboBox()
-        self.provider_combo.addItems(list(PROVIDERS.keys()))
-        self.provider_combo.currentTextChanged.connect(self._on_provider_changed)
-
-        lang_form = QFormLayout()
-        lang_form.setContentsMargins(0, 0, 0, 0)
-        lang_form.setHorizontalSpacing(6)
-        lang_form.setVerticalSpacing(4)
-        self.trans_source_combo = QComboBox()
         self._lang_items = [
             ("Tự động (theo OCR)", None),
             ("Japanese", "ja"), ("English", "en"), ("Vietnamese", "vi"),
@@ -831,158 +1131,207 @@ class RibbonWidget(QTabWidget):
             ("Indonesian", "id"), ("French", "fr"), ("German", "de"),
             ("Spanish", "es"), ("Russian", "ru"),
         ]
-        for label, _ in self._lang_items:
-            self.trans_source_combo.addItem(label)
-        lang_form.addRow("Từ:", self.trans_source_combo)
-
-        self.trans_target_combo = QComboBox()
         self._target_items = [
             ("Vietnamese", "vi"), ("English", "en"), ("Japanese", "ja"),
             ("Chinese", "zh"), ("Korean", "ko"), ("Thai", "th"),
             ("Indonesian", "id"), ("French", "fr"), ("German", "de"),
             ("Spanish", "es"), ("Russian", "ru"),
         ]
+        self.trans_source_combo = QComboBox()
+        for label, _ in self._lang_items:
+            self.trans_source_combo.addItem(label)
+        set_tip(self.trans_source_combo, "Dịch từ ngôn ngữ")
+        self.trans_target_combo = QComboBox()
         for label, _ in self._target_items:
             self.trans_target_combo.addItem(label)
-        lang_form.addRow("Sang:", self.trans_target_combo)
-        col_lang.addLayout(lang_form)
+        set_tip(self.trans_target_combo, "Dịch sang ngôn ngữ")
+        for combo in (self.trans_source_combo, self.trans_target_combo):
+            combo.setMinimumWidth(150)
 
-        model_form = QFormLayout()
-        model_form.setContentsMargins(0, 0, 0, 0)
-        model_form.setHorizontalSpacing(6)
-        model_form.setVerticalSpacing(4)
-        model_form.addRow("Provider:", self.provider_combo)
+        def _caption(text):
+            label = QLabel(text)
+            label.setFixedWidth(34)
+            return label
+
+        lang_group = RibbonGroup("Ngôn ngữ dịch", vbox(
+            hbox(_caption("Từ"), self.trans_source_combo),
+            hbox(_caption("Sang"), self.trans_target_combo),
+        ))
+
+        self.provider_combo = QComboBox()
+        self.provider_combo.addItems(list(PROVIDERS.keys()))
+        set_tip(self.provider_combo, "Dịch vụ dịch", desc="Cloud cần internet / API key; Offline/Local chạy trên máy")
+        self.provider_combo.setMinimumWidth(170)
+        self.provider_combo.currentTextChanged.connect(self._on_provider_changed)
+        self.provider_kind_label = QLabel()
+        self.provider_kind_label.setFixedSize(22, 22)
         self.model_combo = QComboBox()
         self.model_combo.setEditable(True)
         self.model_combo.addItems(GEMINI_MODELS)
+        set_tip(self.model_combo, "Model")
+        self.model_combo.setMinimumWidth(190)
         self.model_combo.currentTextChanged.connect(self._on_model_changed)
-        model_form.addRow("Model:", self.model_combo)
-        col_provider.addLayout(model_form)
+        provider_group = RibbonGroup("Dịch vụ AI", vbox(
+            hbox(self.provider_combo, self.provider_kind_label), hbox(self.model_combo),
+        ))
 
-        self.provider_kind_label = QLabel("")
-        self.provider_kind_label.setStyleSheet("color: #4b5563; font-size: 11px;")
-        col_provider.addWidget(self.provider_kind_label)
-
-        row_style = QFormLayout()
-        row_style.setContentsMargins(0, 0, 0, 0)
-        row_style.setHorizontalSpacing(6)
         self.translate_style_combo = QComboBox()
         self.translate_style_combo.addItems(list(STYLE_PRESETS.keys()))
-        row_style.addRow("Style dịch:", self.translate_style_combo)
-        col_style.addLayout(row_style)
+        set_tip(self.translate_style_combo, "Style dịch (giọng văn)", desc="Giọng văn của bản dịch gửi cho AI; không liên quan đến style chữ")
+        self.translate_style_combo.setMinimumWidth(170)
+        self.btn_translate_prompt = tool_button(
+            "properties", "Prompt dịch riêng", self.edit_translation_prompt, text="Prompt riêng…",
+            desc="Thêm hướng dẫn dịch của bạn; được gửi kèm style dịch ở mọi lần dịch",
+        )
+        style_group = RibbonGroup("Style dịch (giọng văn)", vbox(
+            hbox(self.translate_style_combo),
+            hbox(self.btn_translate_prompt),
+        ))
 
-        row2b = QHBoxLayout()
-        row2b.setSpacing(4)
-        self.btn_apply_trans_style = QPushButton("Áp Visual Style")
-        self.btn_apply_trans_style.setCheckable(True)
-        self.btn_apply_trans_style.setToolTip("Bật để áp visual style vào blocks đã dịch")
-        row2b.addWidget(self.btn_apply_trans_style)
-        self.trans_visual_style_combo = QComboBox()
-        self.trans_visual_style_combo.addItem("(chọn style)")
-        self.trans_visual_style_combo.setEnabled(False)
-        self.btn_apply_trans_style.toggled.connect(self.trans_visual_style_combo.setEnabled)
-        row2b.addWidget(self.trans_visual_style_combo)
-        row2b.setStretch(1, 1)
-        col_style.addLayout(row2b)
+        self.btn_context_file = tool_button(
+            "list", "Chọn file ngữ cảnh", self.choose_translation_context_file, text="File ngữ cảnh…",
+            desc="File .txt chứa ngữ cảnh truyện, tên nhân vật, thuật ngữ; gửi kèm để bản dịch đồng bộ",
+        )
+        self.btn_context_clear = tool_button("trash", "Bỏ file ngữ cảnh", self.clear_translation_context_file, text="Bỏ")
+        self.context_file_label = QLabel()
+        self.context_file_label.setMaximumWidth(190)
+        context_group = RibbonGroup("Ngữ cảnh dịch", vbox(
+            hbox(self.btn_context_file, self.btn_context_clear),
+            hbox(self.context_file_label),
+        ))
+        self._refresh_context_label()
 
-        self.btn_translate = QPushButton("Dịch trang này")
-        self.btn_translate.clicked.connect(self.app.translate_current)
-        col_actions.addWidget(self.btn_translate)
-        self.btn_translate_range = QPushButton("Dịch từ...đến")
-        self.btn_translate_range.clicked.connect(self.app.translate_range)
-        col_actions.addWidget(self.btn_translate_range)
-        self.btn_translate_all = QPushButton("Dịch tất cả")
-        self.btn_translate_all.clicked.connect(self.app.translate_all)
-        col_actions.addWidget(self.btn_translate_all)
-        col_actions.addStretch()
-
-        top_grid.addLayout(col_lang, 0, 0)
-        top_grid.addLayout(col_provider, 0, 1)
-        top_grid.addLayout(col_style, 0, 2)
-        top_grid.addLayout(col_actions, 0, 3)
-        top_grid.setColumnStretch(0, 3)
-        top_grid.setColumnStretch(1, 3)
-        top_grid.setColumnStretch(2, 3)
-        top_grid.setColumnStretch(3, 2)
-        translate_lay.addLayout(top_grid)
+        self.btn_translate = tool_button(
+            "translate", "Dịch trang hiện tại", app.translate_current, text="Trang này", large=True,
+        )
+        self.btn_translate_range = tool_button(
+            "pages", "Dịch một khoảng trang", app.translate_range, text="Từ…đến", large=True,
+        )
+        self.btn_translate_all = tool_button(
+            "layers", "Dịch tất cả các trang", app.translate_all, text="Tất cả", large=True,
+        )
+        run_group = RibbonGroup("Dịch", hbox(self.btn_translate, self.btn_translate_range, self.btn_translate_all))
 
         self._on_provider_changed(self.provider_combo.currentText())
-
-        return _make_group("Dịch AI", translate_lay)
+        return build_ribbon_page([lang_group, provider_group, style_group, context_group, run_group])
 
     def get_current_cloud_api_key(self):
         return ""
 
-    def _build_mask_group(self):
-        mask_lay = QVBoxLayout()
-        mask_lay.setSpacing(2)
-
-        row_mask = QHBoxLayout()
-        row_mask.setSpacing(2)
-        self.mask_btn = QPushButton("Masking")
-        self.mask_btn.setCheckable(True)
+    def _build_mask_mode_group(self):
+        """Mode section: live Masking view and Sửa Mask (edit) mode."""
+        self.mask_btn = tool_button(
+            "mask", "Hiện mask (che chữ gốc)", self.app.toggle_masking, text="Masking", large=True, checkable=True,
+            desc="Bật/tắt che chữ gốc bằng mask",
+        )
         self.mask_btn.setChecked(True)
-        self.mask_btn.clicked.connect(self.app.toggle_masking)
-        self.mask_btn.setToolTip("Bật/tắt che chữ gốc (masking)")
-        row_mask.addWidget(self.mask_btn)
+        self.mask_edit_btn = tool_button(
+            "edit_mask", "Chế độ chỉnh sửa mask", self.app.toggle_mask_edit_mode, shortcut="E",
+            text="Sửa mask", large=True, checkable=True,
+        )
+        for btn in (self.mask_btn, self.mask_edit_btn):
+            btn.setMinimumWidth(64)
+        return RibbonGroup("Chế độ", hbox(self.mask_btn, self.mask_edit_btn))
 
-        self.mask_edit_btn = QPushButton("Sửa Mask")
-        self.mask_edit_btn.setCheckable(True)
-        self.mask_edit_btn.clicked.connect(self.app.toggle_mask_edit_mode)
-        self.mask_edit_btn.setToolTip("Chế độ chỉnh sửa mask (E)")
-        row_mask.addWidget(self.mask_edit_btn)
-        mask_lay.addLayout(row_mask)
-
-        row_tool = QHBoxLayout()
-        row_tool.setSpacing(2)
-        row_tool.addWidget(QLabel("Công cụ:"))
+    def _build_mask_tool_group(self):
+        """Tool section: the drawing/editing tool active while Sửa Mask is on."""
         self.mask_tool_group = QButtonGroup(self)
-        self.mask_tool_brush_btn = QPushButton("Brush")
-        self.mask_tool_brush_btn.setCheckable(True)
-        self.mask_tool_rect_btn = QPushButton("Rect")
-        self.mask_tool_rect_btn.setCheckable(True)
-        self.mask_tool_group.addButton(self.mask_tool_brush_btn, 0)
-        self.mask_tool_group.addButton(self.mask_tool_rect_btn, 1)
+        self.mask_tool_brush_btn = tool_button(
+            "brush", "Brush", checkable=True, text="Cọ", desc="Vẽ hoặc tẩy mask bằng cọ",
+        )
+        self.mask_tool_rect_btn = tool_button(
+            "rect", "Vùng chữ nhật", checkable=True, text="Chữ nhật", desc="Kéo để vẽ mask hình chữ nhật",
+        )
+        self.mask_tool_move_btn = tool_button(
+            "move_both", "Di chuyển mask", checkable=True, text="Di chuyển",
+            desc="Chọn và kéo mask để dời vị trí (trong chế độ Sửa mask)",
+        )
+        self.mask_tool_resize_btn = tool_button(
+            "resize", "Co giãn mask", checkable=True, text="Co giãn",
+            desc="Chọn mask rồi kéo 4 góc để co giãn (trong chế độ Sửa mask)",
+        )
+        self.mask_tool_pen_btn = tool_button(
+            "pen", "Pen", checkable=True, text="Pen",
+            desc="Click đặt điểm, kéo để uốn cong. Click điểm đầu hoặc Enter để chốt vùng, "
+                 "Backspace/chuột phải xóa điểm cuối, Esc hủy. X để chuyển sang tẩy.",
+        )
+        self.mask_tool_fill_btn = tool_button(
+            "bucket", "Fill vùng kín", checkable=True, text="Fill",
+            desc="Click vào vùng kín (bóng thoại...) để tô mask; outline hở tối đa 3px vẫn tính là kín. "
+                 "Chuột phải hoặc X để tẩy.",
+        )
+        buttons = (
+            self.mask_tool_brush_btn, self.mask_tool_rect_btn,
+            self.mask_tool_move_btn, self.mask_tool_resize_btn, self.mask_tool_pen_btn,
+            self.mask_tool_fill_btn,
+        )
+        for index, btn in enumerate(buttons):
+            self.mask_tool_group.addButton(btn, index)
         self.mask_tool_group.idClicked.connect(self._on_mask_tool_selected)
-        row_tool.addWidget(self.mask_tool_brush_btn)
-        row_tool.addWidget(self.mask_tool_rect_btn)
-        row_tool.addStretch()
-        mask_lay.addLayout(row_tool)
+        self.mask_tool_brush_btn.setChecked(True)
+        return RibbonGroup("Công cụ", vbox(
+            hbox(self.mask_tool_brush_btn, self.mask_tool_rect_btn, self.mask_tool_pen_btn),
+            hbox(self.mask_tool_fill_btn, self.mask_tool_move_btn, self.mask_tool_resize_btn),
+        ))
 
-        row_br = QHBoxLayout()
-        row_br.setSpacing(2)
-        row_br.addWidget(QLabel("Brush:"))
+    def _build_mask_settings_group(self):
+        """Tool settings: brush size and mask color (scope + picker)."""
         self.brush_size_spin = QSpinBox()
         self.brush_size_spin.setRange(3, 200)
         self.brush_size_spin.setValue(20)
-        self.brush_size_spin.setSuffix("px")
+        self.brush_size_spin.setSuffix(" px")
+        self.brush_size_spin.setMinimumWidth(76)
+        set_tip(self.brush_size_spin, "Cỡ cọ", desc="Cuộn chuột trong chế độ Sửa mask để đổi nhanh")
         self.brush_size_spin.valueChanged.connect(self._on_brush_size_changed)
-        row_br.addWidget(self.brush_size_spin)
+        brush_icon = QLabel()
+        brush_icon.setPixmap(icon("brush", 18).pixmap(18, 18))
 
-        self.brush_mode_btn = QPushButton("Vẽ (LMB)")
-        self.brush_mode_btn.setCheckable(True)
-        self.brush_mode_btn.setToolTip("Checked = Tẩy, Unchecked = Vẽ (X)")
+        self.mask_color_scope_combo = QComboBox()
+        self.mask_color_scope_combo.addItem("Mask đang chọn", "selected")
+        self.mask_color_scope_combo.addItem("Trang hiện tại", "page")
+        self.mask_color_scope_combo.addItem("Tất cả các trang", "all")
+        self.mask_color_scope_combo.setMinimumWidth(130)
+        set_tip(self.mask_color_scope_combo, "Phạm vi đổi màu mask")
+        self.mask_color_apply_btn = tool_button(
+            "palette", "Chọn màu mask", lambda: self.app.apply_mask_color_scope(
+                self.mask_color_scope_combo.currentData()
+            ), text="Chọn màu",
+            desc="Chọn màu mask theo phạm vi bên cạnh",
+        )
+        self.mask_color_recompute_btn = tool_button(
+            "droplet", "Tính lại màu mask", lambda: self.app.recompute_mask_colors(
+                self.mask_color_scope_combo.currentData()
+            ), text="Tính lại",
+            desc="Ước lượng lại màu mask từ vùng nền quanh từng mask theo phạm vi bên cạnh (dùng khi ảnh có màu khác với project đã nạp)",
+        )
+        return RibbonGroup("Thiết lập", vbox(
+            hbox(brush_icon, QLabel("Cỡ cọ"), self.brush_size_spin),
+            hbox(self.mask_color_scope_combo, self.mask_color_apply_btn, self.mask_color_recompute_btn),
+        ))
+
+    def _build_mask_actions_group(self):
+        """Actions section: primary apply, secondary brush draw/erase toggle."""
+        self.mask_apply_btn = tool_button(
+            "apply", "Áp dụng mask", lambda: self.app.toggle_mask_edit_mode(False) if self.app.mask_edit_mode else None,
+            shortcut="Enter", text="Áp dụng", large=True, desc="Xác nhận và thoát chế độ Sửa mask",
+        )
+        self.mask_apply_btn.setMinimumWidth(62)
+        self.brush_mode_btn = tool_button("eraser", "Chuyển cọ sang tẩy", checkable=True, shortcut="X", text="Tẩy")
         self.brush_mode_btn.clicked.connect(self._on_brush_mode_toggled)
-        row_br.addWidget(self.brush_mode_btn)
-        mask_lay.addLayout(row_br)
+        self.mask_delete_btn = tool_button(
+            "trash", "Xóa mask đang chọn", self.app.delete_selected_masks, shortcut="Delete", text="Xóa mask",
+            desc="Chỉ xóa mask, textbox đi kèm được giữ lại. Chọn mask bằng công cụ Di chuyển/Resize.",
+        )
+        return RibbonGroup("Hành động", hbox(self.mask_apply_btn, vbox(self.brush_mode_btn, self.mask_delete_btn)))
 
-        row_apply = QHBoxLayout()
-        row_apply.setSpacing(2)
-        self.mask_apply_btn = QPushButton("Áp dụng Mask")
-        self.mask_apply_btn.clicked.connect(lambda: self.app.toggle_mask_edit_mode(False) if self.app.mask_edit_mode else None)
-        row_apply.addWidget(self.mask_apply_btn)
-
-        self.mask_refine_btn = QPushButton("Refine contour")
-        self.mask_refine_btn.setToolTip("Làm mịn/khít contour mask theo bóng thoại của ảnh hiện tại")
-        self.mask_refine_btn.clicked.connect(self.app.refine_mask_contours_current_page)
-        row_apply.addWidget(self.mask_refine_btn)
-
-        row_apply.addStretch()
-        mask_lay.addLayout(row_apply)
-
-        self.mask_tool_brush_btn.setChecked(True)
-
-        return _make_group("Mask", mask_lay)
+    def _build_mask_contour_group(self):
+        """Contour section: standalone refine-contour action."""
+        self.mask_refine_btn = tool_button(
+            "contour", "Làm mịn contour", self.app.refine_mask_contours_current_page, text="Làm mịn", large=True,
+            desc="Làm mịn/khít contour mask theo bóng thoại của ảnh hiện tại",
+        )
+        self.mask_refine_btn.setMinimumWidth(62)
+        return RibbonGroup("Contour", hbox(self.mask_refine_btn))
 
     # ── Text tab callbacks ────────────────────────────────────────
     def _get_selected_blocks(self):
@@ -990,25 +1339,25 @@ class RibbonWidget(QTabWidget):
 
     def eventFilter(self, obj, event):
         if obj is self.font_combo.view() and event.type() == QEvent.Type.Show:
+            self._font_popup_anchor = QCursor.pos()
             self._font_hover_timer.start()
+            self._font_activated_family = None
+            self._font_popup_original_family = self.font_combo.currentFont().family()
         elif obj is self.font_combo.view() and event.type() == QEvent.Type.Hide:
             self._font_hover_timer.stop()
-            # Commit highlighted font once popup closes, then clear preview state.
+            self._font_popup_anchor = None
+            # Revert the live preview now; commit only if the user activated a font.
             if self._font_preview_active:
-                chosen_family = self.font_combo.currentFont().family()
-                originals = list(self._font_preview_originals)
-                for block, orig_family in originals:
+                for block, orig_family in self._font_preview_originals:
                     block.font_family = orig_family
-                if originals and any(orig_family != chosen_family for _, orig_family in originals):
-                    self._apply_to_selected(lambda b: setattr(b, "font_family", chosen_family))
-                else:
-                    self.app.update_display()
-                self._font_preview_active = False
-                self._font_preview_originals = []
+                self.app.update_display()
+            # `activated` may be emitted after Hide, so decide on the next loop turn.
+            QTimer.singleShot(0, self._finish_font_popup)
         elif obj is self.font_combo.view().viewport():
             if event.type() == QEvent.Type.MouseMove:
-                pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
-                self._preview_font_under_pos(pos)
+                if self._font_hover_allowed():
+                    pos = event.position().toPoint() if hasattr(event, "position") else event.pos()
+                    self._preview_font_under_pos(pos)
             elif event.type() == QEvent.Type.Wheel:
                 QTimer.singleShot(0, self._preview_font_under_cursor)
         return super().eventFilter(obj, event)
@@ -1025,8 +1374,45 @@ class RibbonWidget(QTabWidget):
             return
         self._preview_font_index(index)
 
+    def _on_font_activated(self, index):
+        self._font_activated_family = self.font_combo.itemText(index)
+
+    def _finish_font_popup(self):
+        chosen = self._font_activated_family
+        originals = list(self._font_preview_originals)
+        self._font_activated_family = None
+        self._font_preview_active = False
+        self._font_preview_originals = []
+        if chosen:
+            if originals and any(orig != chosen for _, orig in originals):
+                self._apply_to_selected(lambda b: setattr(b, "font_family", chosen))
+            return
+        # Dismissed without choosing: put the combo back on the font it had before opening.
+        original = self._font_popup_original_family
+        if original and self.font_combo.currentFont().family() != original:
+            self.font_combo.blockSignals(True)
+            self.font_combo.setCurrentFont(QFont(original))
+            self.font_combo.blockSignals(False)
+
+    def _poll_font_hover(self):
+        # Mouse events are unreliable inside the popup, so poll; only act when the cursor moved.
+        if self._font_hover_allowed():
+            self._preview_font_under_cursor()
+
+    def _font_hover_allowed(self):
+        # Scrolling under a stationary cursor must not count as hover; only a real cursor move does.
+        pos = QCursor.pos()
+        if self._font_popup_anchor is not None and pos == self._font_popup_anchor:
+            return False
+        self._font_popup_anchor = pos
+        return True
+
+    def _on_font_highlighted(self, family_text):
+        if self._font_hover_allowed():
+            self._preview_font_family(family_text)
+
     def _on_font_item_entered(self, index):
-        if index.isValid():
+        if index.isValid() and self._font_hover_allowed():
             self._preview_font_index(index)
 
     def _preview_font_index(self, index):
@@ -1087,18 +1473,24 @@ class RibbonWidget(QTabWidget):
 
         self._set_dimmed_control_state(self.bg_opacity_spin, has_background, opacity_tip)
         self._set_dimmed_control_state(self.corner_radius_spin, is_rounded, corner_tip)
-        self.btn_bg_color.setEnabled(self.bg_combo.currentIndex() == 2)
+        self.btn_bg_color.setEnabled(self.bg_combo.currentIndex() == 1)
+        self._update_effect_controls_enabled()
+
+    def _update_effect_controls_enabled(self):
+        for control, enabled, tip in (
+            (self.spin_outline, self.check_outline.isChecked(), "Bật viền để chỉnh độ dày."),
+            (self.spin_glow, self.check_glow.isChecked(), "Bật glow để chỉnh độ lan."),
+            (self.warp_amount_spin, self.warp_type_combo.currentIndex() != 0, "Chọn kiểu biến dạng để chỉnh mức."),
+        ):
+            self._set_dimmed_control_state(control, enabled, tip)
 
     def _set_dimmed_control_state(self, control, enabled, disabled_tooltip):
+        base_tip = control.property("base_tip")
+        if base_tip is None:
+            base_tip = control.toolTip()
+            control.setProperty("base_tip", base_tip)
         control.setEnabled(bool(enabled))
-        if enabled:
-            control.setStyleSheet("")
-            control.setToolTip("")
-        else:
-            control.setStyleSheet(
-                "QPushButton { background: #eceff3; color: #8b93a1; border: 1px dashed #c0c8d2; }"
-            )
-            control.setToolTip(disabled_tooltip)
+        control.setToolTip(base_tip if enabled else disabled_tooltip)
 
     def update_from_selection(self):
         """Update controls from selected block, else fallback to currently selected style preset."""
@@ -1134,8 +1526,10 @@ class RibbonWidget(QTabWidget):
         self.corner_radius_spin.blockSignals(True)
 
         self.font_combo.setCurrentFont(QFont(block.font_family))
-        self.size_spin.setValue(int(block.font_size))
-        self.vertical_text_check.setChecked(bool(getattr(block, "vertical_text", False)))
+        self.size_spin.setValue(int(block.get_font_size(self.app.display_lang_index)))
+        sizes = {int(b.get_font_size(self.app.display_lang_index)) for b in selected}
+        self.size_spin.setMixed(len(sizes) > 1)  # no number unless every selected box has the same size
+        self.vertical_text_check.setChecked(bool(block.get_vertical_text(self.app.display_lang_index)))
         self.bold_check.setChecked(bool(getattr(block, "font_bold", False)))
         self.italic_check.setChecked(bool(getattr(block, "font_italic", False)))
         self.underline_check.setChecked(bool(getattr(block, "font_underline", False)))
@@ -1151,13 +1545,14 @@ class RibbonWidget(QTabWidget):
         self.check_glow.setChecked(block.has_glow)
         self.spin_glow.setValue(block.glow_thickness)
 
-        if block.background_transparent:
-            self.bg_combo.setCurrentIndex(0)
-        elif block.background_color == QColor(255, 255, 255):
-            self.bg_combo.setCurrentIndex(1)
-        else:
-            self.bg_combo.setCurrentIndex(2)
+        self.bg_combo.setCurrentIndex(0 if block.background_transparent else 1)
         self.bg_opacity_spin.setValue(int(round(float(block.background_opacity) * 100)))
+
+        text_opacity_spin = getattr(self, "text_opacity_spin", None)
+        if text_opacity_spin is not None:
+            text_opacity_spin.blockSignals(True)
+            text_opacity_spin.setValue(int(round((1.0 - float(getattr(block, "text_opacity", 1.0))) * 100)))
+            text_opacity_spin.blockSignals(False)
 
         shape_idx = {"rectangle": 0, "rounded_rectangle": 1, "ellipse": 2}.get(block.shape, 0)
         self.shape_combo.setCurrentIndex(shape_idx)
@@ -1183,10 +1578,17 @@ class RibbonWidget(QTabWidget):
         self.shape_combo.blockSignals(False)
         self.corner_radius_spin.blockSignals(False)
         self._update_background_controls_enabled(block)
+        self._refresh_align_buttons()
+        self._sync_panel_text_controls()
         self._sync_style_combo_to_block(block)
 
-    def _apply_to_selected(self, setter, clear_rich_text=True):
-        self.app.save_undo()
+    def _apply_to_selected(self, setter, clear_rich_text=True, coalesce=None):
+        # Slider drags fire many changes; one undo step per burst of the same control.
+        now = time.monotonic()
+        if not (coalesce and coalesce == self._coalesce_key and now - self._coalesce_time < 1.0):
+            self.app.save_undo()
+        self._coalesce_key = coalesce
+        self._coalesce_time = now
         lang_idx = self.app.display_lang_index
 
         def _apply(block):
@@ -1237,10 +1639,10 @@ class RibbonWidget(QTabWidget):
         self._apply_to_selected(lambda b: setattr(b, 'font_family', font.family()))
 
     def _on_size_changed(self, val):
-        self._apply_to_selected(lambda b: setattr(b, 'font_size', val))
+        self._apply_to_selected(lambda b: b.set_font_size(self.app.display_lang_index, val), coalesce="size")
 
     def _on_vertical_text_toggled(self, checked):
-        self._apply_to_selected(lambda b: setattr(b, 'vertical_text', bool(checked)))
+        self._apply_to_selected(lambda b: b.set_vertical_text(self.app.display_lang_index, bool(checked)))
 
     def _on_bold_toggled(self, checked):
         self._apply_to_selected(lambda b: setattr(b, 'font_bold', bool(checked)))
@@ -1262,20 +1664,13 @@ class RibbonWidget(QTabWidget):
     def _on_warp_type_changed(self, idx):
         mapping = {0: "none", 1: "arc", 2: "flag", 3: "bulge", 4: "twist", 5: "wave"}
         self._apply_to_selected(lambda b: setattr(b, 'warp_type', mapping.get(idx, "none")))
+        self._update_effect_controls_enabled()
 
     def _on_warp_amount_changed(self, val):
-        self._apply_to_selected(lambda b: setattr(b, 'warp_amount', int(val)))
+        self._apply_to_selected(lambda b: setattr(b, 'warp_amount', int(val)), coalesce="warp")
 
     def _on_bg_changed(self, idx):
-        def setter(b):
-            if idx == 0:
-                b.background_transparent = True
-            elif idx == 1:
-                b.background_transparent = False
-                b.background_color = QColor(255, 255, 255)
-            else:
-                b.background_transparent = False
-        self._apply_to_selected(setter)
+        self._apply_to_selected(lambda b: setattr(b, 'background_transparent', idx == 0))
         self._update_background_controls_enabled()
 
     def _on_shape_changed(self, idx):
@@ -1283,24 +1678,32 @@ class RibbonWidget(QTabWidget):
         self._apply_to_selected(lambda b: setattr(b, 'shape', shape_map.get(idx, "rectangle")))
         self._update_background_controls_enabled()
 
+    def _on_text_opacity_changed(self, val):
+        opacity = 1.0 - float(val) / 100.0
+        self._apply_to_selected(
+            lambda b: setattr(b, 'text_opacity', opacity), clear_rich_text=False, coalesce="text_opacity"
+        )
+
     def _on_bg_opacity_changed(self, val):
         opacity = max(0.0, min(1.0, float(val) / 100.0))
-        self._apply_to_selected(lambda b: setattr(b, 'background_opacity', opacity))
+        self._apply_to_selected(lambda b: setattr(b, 'background_opacity', opacity), coalesce="bg_opacity")
 
     def _on_corner_radius_changed(self, val):
-        self._apply_to_selected(lambda b: setattr(b, 'corner_radius', int(val)))
+        self._apply_to_selected(lambda b: setattr(b, 'corner_radius', int(val)), coalesce="radius")
 
     def _on_outline_toggled(self, checked):
         self._apply_to_selected(lambda b: setattr(b, 'has_outline', checked))
+        self._update_effect_controls_enabled()
 
     def _on_outline_thickness_changed(self, val):
-        self._apply_to_selected(lambda b: setattr(b, 'outline_thickness', val))
+        self._apply_to_selected(lambda b: setattr(b, 'outline_thickness', val), coalesce="outline")
 
     def _on_glow_toggled(self, checked):
         self._apply_to_selected(lambda b: setattr(b, 'has_glow', checked))
+        self._update_effect_controls_enabled()
 
     def _on_glow_thickness_changed(self, val):
-        self._apply_to_selected(lambda b: setattr(b, 'glow_thickness', val))
+        self._apply_to_selected(lambda b: setattr(b, 'glow_thickness', val), coalesce="glow")
 
     def _on_scope_button_clicked(self, button, btn2, btn3, scope_all_pages):
         """Handle scope button clicks. Set one button checked, uncheck others."""
@@ -1375,7 +1778,7 @@ class RibbonWidget(QTabWidget):
             self.update_from_selection()
         else:
             if target == "bg" and self.bg_combo.currentIndex() == 0:
-                self.bg_combo.setCurrentIndex(2)
+                self.bg_combo.setCurrentIndex(1)
             self._apply_to_selected(lambda b: setattr(b, attr, QColor(color)))
             button = self._target_button(target)
             if button:
@@ -1514,11 +1917,18 @@ class RibbonWidget(QTabWidget):
         self._show_color_palette(target, button)
 
     def _set_color_button_preview(self, button, color):
-        """Show color swatch icon so preview is always visible across styles/platforms."""
+        """Show the color on the button; the hex value is kept in a property for style saving."""
         if not isinstance(color, QColor):
             color = QColor(color)
-        button.setText("")
-        button.setToolTip(color.name().upper())
+        button.setProperty("color_hex", color.name())
+        set_tip(button, button.property("tip_title") or "Màu", desc=color.name().upper())
+        if button is getattr(self, "btn_text_color", None):
+            button.setIcon(text_color_icon(color))
+            button.setIconSize(QSize(20, 20))
+            mirror = getattr(self, "panel_text_color_btn", None)
+            if mirror is not None:
+                self._set_color_button_preview(mirror, color)
+            return
         swatch = QPixmap(16, 16)
         swatch.fill(color)
         button.setIcon(QIcon(swatch))
@@ -1526,6 +1936,10 @@ class RibbonWidget(QTabWidget):
         button.setStyleSheet(
             f"QPushButton {{ background-color: {color.name()}; border: 1px solid #666; border-radius: 2px; }}"
         )
+
+    @staticmethod
+    def _button_color_hex(button, default):
+        return QColor(button.property("color_hex") or default).name()
 
     def _update_color_button_previews(self, block):
         self._set_color_button_preview(self.btn_text_color, block.text_color)
@@ -1538,9 +1952,9 @@ class RibbonWidget(QTabWidget):
         self.style_preset_combo.blockSignals(True)
         current_text = self.style_preset_combo.currentText() if hasattr(self, "style_preset_combo") else ""
         self.style_preset_combo.clear()
-        styles = self.app.settings.value("saved_styles", {}, type=dict)
+        styles = style_presets.load_styles(self.app.settings)
         if styles:
-            self.style_preset_combo.addItems(styles.keys())
+            self.style_preset_combo.addItems(style_presets.ordered_names(styles))
         else:
             self.style_preset_combo.addItem("Chưa có style")
         if current_text == self.CUSTOM_STYLE_NAME and self.style_preset_combo.findText(self.CUSTOM_STYLE_NAME) == -1:
@@ -1548,24 +1962,15 @@ class RibbonWidget(QTabWidget):
         if current_text and self.style_preset_combo.findText(current_text) != -1:
             self.style_preset_combo.setCurrentText(current_text)
         self.style_preset_combo.blockSignals(False)
-        if hasattr(self, "btn_apply_style"):
-            self._update_style_buttons_state()
-
-    def _update_style_buttons_state(self):
-        current = self.style_preset_combo.currentText()
-        has_style = current not in ("Chưa có style", self.CUSTOM_STYLE_NAME)
-        self.btn_apply_style.setEnabled(has_style)
 
     def _on_style_preset_changed(self, name):
-        """Update style button state and sync controls when preset selection changes."""
-        self._update_style_buttons_state()
-        if name == self.CUSTOM_STYLE_NAME:
+        """The combo was changed from the keyboard: apply that style like a click in the gallery."""
+        if name in (self.CUSTOM_STYLE_NAME, "Chưa có style"):
             return
-        styles = self.app.settings.value("saved_styles", {}, type=dict)
-        preset = styles.get(name)
+        preset = style_presets.load_styles(self.app.settings).get(name)
         if preset:
             if self._get_selected_blocks():
-                self._apply_selected_style_preset()
+                self.apply_style_named(name)
             else:
                 self._sync_controls_from_style_preset(preset)
 
@@ -1575,104 +1980,165 @@ class RibbonWidget(QTabWidget):
             self.style_preset_combo.addItem(name)
         self.style_preset_combo.setCurrentText(name)
         self.style_preset_combo.blockSignals(False)
-        self._update_style_buttons_state()
 
     def _block_style_data(self, block):
-        return {
-            "font_family": block.font_family,
-            "font_size": int(block.font_size),
-            "vertical_text": bool(getattr(block, "vertical_text", False)),
-            "h_align": getattr(block, "h_align", "center"),
-            "v_align": getattr(block, "v_align", "center"),
-            "font_bold": bool(getattr(block, "font_bold", False)),
-            "font_italic": bool(getattr(block, "font_italic", False)),
-            "font_underline": bool(getattr(block, "font_underline", False)),
-            "warp_type": getattr(block, "warp_type", "none"),
-            "warp_amount": int(getattr(block, "warp_amount", 0)),
-            "text_color": QColor(block.text_color).name(),
-            "bg_transparent": bool(block.background_transparent),
-            "background_color": QColor(block.background_color).name(),
-            "background_opacity": float(block.background_opacity),
-            "shape": block.shape,
-            "corner_radius": int(block.corner_radius),
-            "has_outline": bool(block.has_outline),
-            "outline_color": QColor(block.outline_color).name(),
-            "outline_thickness": int(block.outline_thickness),
-            "has_glow": bool(block.has_glow),
-            "glow_color": QColor(block.glow_color).name(),
-            "glow_thickness": int(block.glow_thickness),
-        }
-
-    def _preset_style_data(self, preset):
-        return {
-            "font_family": preset.get("font_family", "Comic Sans MS"),
-            "font_size": int(preset.get("font_size", 12)),
-            "vertical_text": bool(preset.get("vertical_text", False)),
-            "h_align": preset.get("h_align", "center"),
-            "v_align": preset.get("v_align", "center"),
-            "font_bold": bool(preset.get("font_bold", False)),
-            "font_italic": bool(preset.get("font_italic", False)),
-            "font_underline": bool(preset.get("font_underline", False)),
-            "warp_type": preset.get("warp_type", "none"),
-            "warp_amount": int(preset.get("warp_amount", 0)),
-            "text_color": QColor(preset.get("text_color", "#000000")).name(),
-            "bg_transparent": bool(preset.get("bg_transparent", True)),
-            "background_color": QColor(preset.get("background_color", "#ffffff")).name(),
-            "background_opacity": float(preset.get("background_opacity", 1.0)),
-            "shape": preset.get("shape", "rectangle"),
-            "corner_radius": int(preset.get("corner_radius", 10)),
-            "has_outline": bool(preset.get("has_outline", True)),
-            "outline_color": QColor(preset.get("outline_color", "#ffffff")).name(),
-            "outline_thickness": int(preset.get("outline_thickness", 4)),
-            "has_glow": bool(preset.get("has_glow", False)),
-            "glow_color": QColor(preset.get("glow_color", "#ffffff")).name(),
-            "glow_thickness": int(preset.get("glow_thickness", 10)),
-        }
+        return style_presets.block_style_data(block, self.app.display_lang_index)
 
     def _sync_style_combo_to_block(self, block):
-        styles = self.app.settings.value("saved_styles", {}, type=dict)
-        block_data = self._block_style_data(block)
-        matched_name = None
-        for name, preset in styles.items():
-            if self._preset_style_data(preset) == block_data:
-                matched_name = name
-                break
-        if matched_name:
-            self._set_style_combo_text(matched_name)
-        else:
-            self._set_style_combo_text(self.CUSTOM_STYLE_NAME)
+        lang = self.app.display_lang_index
+        styles = style_presets.load_styles(self.app.settings)
+        matched = next(
+            (name for name in style_presets.ordered_names(styles)
+             if style_presets.style_matches_block(styles[name], block, lang)),
+            None,
+        )
+        self._set_style_combo_text(matched or self.CUSTOM_STYLE_NAME)
 
-    def _apply_selected_style_preset(self):
-        name = self.style_preset_combo.currentText()
-        styles = self.app.settings.value("saved_styles", {}, type=dict)
-        preset = styles.get(name)
+    def apply_style_named(self, name):
+        """Apply a saved style to the selected text boxes (or the chosen scope)."""
+        preset = style_presets.load_styles(self.app.settings).get(name)
+        if not preset:
+            return False
+        self._set_style_combo_text(name)
+        lang = self.app.display_lang_index
+        self._apply_to_selected(lambda b: style_presets.apply_style_to_block(b, preset, lang))
+        self._sync_controls_from_style_preset(preset)
+        return True
+
+    def apply_style_hotkey(self, digit):
+        name = style_presets.style_for_hotkey(style_presets.load_styles(self.app.settings), digit)
+        if name is None:
+            self.app.show_toast(f"Chưa có style nào gán {style_presets.hotkey_text(digit)}", "#e67e22")
+            return
+        if self.apply_style_named(name):
+            self.app.show_toast(f"Áp style: {name}", "#3498db")
+
+    def has_selection(self):
+        return bool(self._get_selected_blocks())
+
+    def _show_style_gallery(self):
+        styles = style_presets.load_styles(self.app.settings)
+        popup = StyleGalleryPopup(self, styles, self.style_preset_combo.currentText(), self)
+        popup.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        popup.adjustSize()
+        self._style_popup = popup
+        popup.move(self.style_preset_combo.mapToGlobal(self.style_preset_combo.rect().bottomLeft()))
+        popup.show()
+
+    def _save_styles(self, styles, current=None):
+        style_presets.save_styles(self.app.settings, styles)
+        self._refresh_style_presets()
+        if current:
+            self._set_style_combo_text(current)
+
+    def create_style_from_selection(self):
+        """New style from the selected text box (or the controls), named and configured in the style dialog."""
+        selected = self._get_selected_blocks()
+        if selected:
+            data = self._block_style_data(selected[0])
+        else:
+            data = self._control_style_data()
+        data[style_presets.APPLY_SIZE_KEY] = False  # new styles leave the size to the auto-fit unless asked
+        styles = style_presets.load_styles(self.app.settings)
+        dialog = StyleEditDialog("", data, styles, self, title="Tạo style mới")
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+        name = dialog.style_name()
+        styles[name] = dialog.result_style()
+        style_presets.assign_hotkey(styles, name, style_presets.hotkey_of(styles[name]))
+        self._save_styles(styles, name)
+        self.app.show_toast(f"Đã lưu style: {name}")
+
+    def modify_style(self, name):
+        styles = style_presets.load_styles(self.app.settings)
+        if name not in styles:
+            return
+        dialog = StyleEditDialog(name, styles[name], styles, self)
+        if dialog.exec() != dialog.DialogCode.Accepted:
+            return
+        new_name = dialog.style_name()
+        result = dialog.result_style()
+        styles.pop(name)
+        styles[new_name] = result
+        style_presets.assign_hotkey(styles, new_name, style_presets.hotkey_of(result))
+        self._save_styles(styles, new_name)
+        self.app.show_toast(f"Đã sửa style: {new_name}")
+
+    def update_style_from_selection(self, name):
+        styles = style_presets.load_styles(self.app.settings)
+        selected = self._get_selected_blocks()
+        if name not in styles or not selected:
+            return
+        styles[name] = style_presets.updated_from_block(styles[name], selected[0], self.app.display_lang_index)
+        self._save_styles(styles, name)
+        self.app.show_toast(f"Đã cập nhật style {name} theo textbox đang chọn")
+
+    def rename_style(self, name):
+        from PyQt6.QtWidgets import QInputDialog
+        styles = style_presets.load_styles(self.app.settings)
+        if name not in styles:
+            return
+        new_name, ok = QInputDialog.getText(self, "Đổi tên style", "Tên mới:", QLineEdit.EchoMode.Normal, name)
+        new_name = new_name.strip()
+        if not ok or not new_name or new_name == name:
+            return
+        if new_name in styles:
+            self.app.show_toast(f"Đã có style tên {new_name}", "#e67e22")
+            return
+        styles = {(new_name if key == name else key): value for key, value in styles.items()}
+        self._save_styles(styles, new_name)
+        self.app.show_toast(f"Đã đổi tên style thành {new_name}")
+
+    def remove_style(self, name):
+        from PyQt6.QtWidgets import QMessageBox
+        styles = style_presets.load_styles(self.app.settings)
+        if name not in styles:
+            return
+        if QMessageBox.question(self, "Xóa style", f"Xóa style '{name}'?") != QMessageBox.StandardButton.Yes:
+            return
+        styles.pop(name)
+        self._save_styles(styles)
+        self.app.show_toast(f"Đã xóa style: {name}", "#e67e22")
+
+    def select_blocks_with_style(self, name):
+        preset = style_presets.load_styles(self.app.settings).get(name)
         if not preset:
             return
-        def setter(b):
-            b.font_family = preset.get("font_family", b.font_family)
-            b.font_size = preset.get("font_size", b.font_size)
-            b.vertical_text = bool(preset.get("vertical_text", getattr(b, "vertical_text", False)))
-            b.h_align = preset.get("h_align", getattr(b, "h_align", "center"))
-            b.v_align = preset.get("v_align", getattr(b, "v_align", "center"))
-            b.font_bold = bool(preset.get("font_bold", getattr(b, "font_bold", False)))
-            b.font_italic = bool(preset.get("font_italic", getattr(b, "font_italic", False)))
-            b.font_underline = bool(preset.get("font_underline", getattr(b, "font_underline", False)))
-            b.warp_type = preset.get("warp_type", getattr(b, "warp_type", "none"))
-            b.warp_amount = int(preset.get("warp_amount", getattr(b, "warp_amount", 0)))
-            b.text_color = QColor(preset.get("text_color", b.text_color.name()))
-            b.has_outline = preset.get("has_outline", b.has_outline)
-            b.outline_color = QColor(preset.get("outline_color", b.outline_color.name()))
-            b.outline_thickness = preset.get("outline_thickness", b.outline_thickness)
-            b.has_glow = preset.get("has_glow", b.has_glow)
-            b.glow_color = QColor(preset.get("glow_color", b.glow_color.name()))
-            b.glow_thickness = preset.get("glow_thickness", b.glow_thickness)
-            b.background_transparent = preset.get("bg_transparent", b.background_transparent)
-            b.background_color = QColor(preset.get("background_color", b.background_color.name()))
-            b.background_opacity = preset.get("background_opacity", b.background_opacity)
-            b.shape = preset.get("shape", b.shape)
-            b.corner_radius = preset.get("corner_radius", b.corner_radius)
-        self._apply_to_selected(setter)
-        self._sync_controls_from_style_preset(preset)
+        lang = self.app.display_lang_index
+        count = 0
+        for block in self.app.ocr_blocks:
+            block.selected = style_presets.style_matches_block(preset, block, lang)
+            count += block.selected
+        self.app.on_canvas_selection_changed(switch_to_edit=bool(count))
+        self.app.show_toast(f"Đã chọn {count} textbox dùng style {name}", "#3498db")
+
+    def _control_style_data(self):
+        """Style read from the edit controls, for when no text box is selected."""
+        shape_map = {0: "rectangle", 1: "rounded_rectangle", 2: "ellipse"}
+        return {
+            "font_family": self.font_combo.currentFont().family(),
+            "font_size": int(self.size_spin.value()),
+            "vertical_text": self.vertical_text_check.isChecked(),
+            "h_align": {0: "left", 1: "center", 2: "right", 3: "justify"}.get(self.h_align_combo.currentIndex(), "center"),
+            "v_align": {0: "top", 1: "center", 2: "bottom"}.get(self.v_align_combo.currentIndex(), "center"),
+            "font_bold": self.bold_check.isChecked(),
+            "font_italic": self.italic_check.isChecked(),
+            "font_underline": self.underline_check.isChecked(),
+            "warp_type": {0: "none", 1: "arc", 2: "flag", 3: "bulge", 4: "twist", 5: "wave"}.get(self.warp_type_combo.currentIndex(), "none"),
+            "warp_amount": int(self.warp_amount_spin.value()),
+            "text_color": self._button_color_hex(self.btn_text_color, "#000000"),
+            "bg_transparent": self.bg_combo.currentIndex() == 0,
+            "background_color": QColor(self._button_color_hex(self.btn_bg_color, "#ffffff")).name(),
+            "background_opacity": float(self.bg_opacity_spin.value()) / 100.0,
+            "shape": shape_map.get(self.shape_combo.currentIndex(), "rectangle"),
+            "corner_radius": int(self.corner_radius_spin.value()),
+            "has_outline": self.check_outline.isChecked(),
+            "outline_color": self._button_color_hex(self.btn_outline_color, "#ffffff"),
+            "outline_thickness": int(self.spin_outline.value()),
+            "has_glow": self.check_glow.isChecked(),
+            "glow_color": self._button_color_hex(self.btn_glow_color, "#ffffff"),
+            "glow_thickness": int(self.spin_glow.value()),
+        }
 
     def _sync_controls_from_style_preset(self, preset):
         """Sync edit controls with a style preset, even when no block is selected."""
@@ -1699,7 +2165,8 @@ class RibbonWidget(QTabWidget):
         self.corner_radius_spin.blockSignals(True)
 
         self.font_combo.setCurrentFont(QFont(preset.get("font_family", self.font_combo.currentFont().family())))
-        self.size_spin.setValue(int(preset.get("font_size", self.size_spin.value())))
+        if style_presets.applies_font_size(preset):
+            self.size_spin.setValue(int(preset.get("font_size", self.size_spin.value())))
         self.vertical_text_check.setChecked(bool(preset.get("vertical_text", False)))
         self.bold_check.setChecked(bool(preset.get("font_bold", False)))
         self.italic_check.setChecked(bool(preset.get("font_italic", False)))
@@ -1717,13 +2184,7 @@ class RibbonWidget(QTabWidget):
         self.spin_glow.setValue(int(preset.get("glow_thickness", self.spin_glow.value())))
 
         bg_transparent = bool(preset.get("bg_transparent", True))
-        bg_color = QColor(preset.get("background_color", "#ffffff"))
-        if bg_transparent:
-            self.bg_combo.setCurrentIndex(0)
-        elif bg_color == QColor(255, 255, 255):
-            self.bg_combo.setCurrentIndex(1)
-        else:
-            self.bg_combo.setCurrentIndex(2)
+        self.bg_combo.setCurrentIndex(0 if bg_transparent else 1)
         self.bg_opacity_spin.setValue(int(round(float(preset.get("background_opacity", 1.0)) * 100)))
 
         shape_idx = {"rectangle": 0, "rounded_rectangle": 1, "ellipse": 2}.get(
@@ -1752,105 +2213,14 @@ class RibbonWidget(QTabWidget):
         self.corner_radius_spin.blockSignals(False)
 
         self._update_background_controls_enabled(None)
+        self._refresh_align_buttons()
+        self._sync_panel_text_controls()
         self._update_color_button_previews(type("_Tmp", (), {
             "text_color": QColor(preset.get("text_color", "#000000")),
             "background_color": QColor(preset.get("background_color", "#ffffff")),
             "outline_color": QColor(preset.get("outline_color", "#000000")),
             "glow_color": QColor(preset.get("glow_color", "#ffffff")),
         })())
-
-    def _save_style(self):
-        from PyQt6.QtWidgets import QInputDialog, QLineEdit
-        selected = self._get_selected_blocks()
-        block = selected[0] if selected else None
-        default_name = self.style_preset_combo.currentText() or ""
-        if default_name in ("Chưa có style", self.CUSTOM_STYLE_NAME):
-            default_name = self.CUSTOM_STYLE_NAME
-        name, ok = QInputDialog.getText(
-            self,
-            "Lưu Style",
-            "Tên Style:",
-            QLineEdit.EchoMode.Normal,
-            default_name,
-        )
-        if not ok or not name:
-            return
-        if block:
-            style_data = {
-                "font_family": block.font_family,
-                "font_size": int(block.font_size),
-                "vertical_text": bool(getattr(block, "vertical_text", False)),
-                "h_align": getattr(block, "h_align", "center"),
-                "v_align": getattr(block, "v_align", "center"),
-                "font_bold": bool(getattr(block, "font_bold", False)),
-                "font_italic": bool(getattr(block, "font_italic", False)),
-                "font_underline": bool(getattr(block, "font_underline", False)),
-                "warp_type": getattr(block, "warp_type", "none"),
-                "warp_amount": int(getattr(block, "warp_amount", 0)),
-                "text_color": block.text_color.name(),
-                "bg_transparent": block.background_transparent,
-                "background_color": block.background_color.name(),
-                "background_opacity": block.background_opacity,
-                "shape": block.shape,
-                "corner_radius": block.corner_radius,
-                "has_outline": block.has_outline,
-                "outline_color": block.outline_color.name(),
-                "outline_thickness": block.outline_thickness,
-                "has_glow": block.has_glow,
-                "glow_color": block.glow_color.name(),
-                "glow_thickness": block.glow_thickness,
-            }
-        else:
-            bg_idx = self.bg_combo.currentIndex()
-            bg_transparent = bg_idx == 0
-            bg_color = QColor("#ffffff") if bg_idx == 1 else QColor(self.btn_bg_color.toolTip() or "#ffffff")
-            shape_map = {0: "rectangle", 1: "rounded_rectangle", 2: "ellipse"}
-            style_data = {
-                "font_family": self.font_combo.currentFont().family(),
-                "font_size": int(self.size_spin.value()),
-                "vertical_text": self.vertical_text_check.isChecked(),
-                "h_align": {0: "left", 1: "center", 2: "right", 3: "justify"}.get(self.h_align_combo.currentIndex(), "center"),
-                "v_align": {0: "top", 1: "center", 2: "bottom"}.get(self.v_align_combo.currentIndex(), "center"),
-                "font_bold": self.bold_check.isChecked(),
-                "font_italic": self.italic_check.isChecked(),
-                "font_underline": self.underline_check.isChecked(),
-                "warp_type": {0: "none", 1: "arc", 2: "flag", 3: "bulge", 4: "twist", 5: "wave"}.get(self.warp_type_combo.currentIndex(), "none"),
-                "warp_amount": int(self.warp_amount_spin.value()),
-                "text_color": QColor(self.btn_text_color.toolTip() or "#000000").name(),
-                "bg_transparent": bg_transparent,
-                "background_color": bg_color.name(),
-                "background_opacity": float(self.bg_opacity_spin.value()) / 100.0,
-                "shape": shape_map.get(self.shape_combo.currentIndex(), "rectangle"),
-                "corner_radius": int(self.corner_radius_spin.value()),
-                "has_outline": self.check_outline.isChecked(),
-                "outline_color": QColor(self.btn_outline_color.toolTip() or "#ffffff").name(),
-                "outline_thickness": int(self.spin_outline.value()),
-                "has_glow": self.check_glow.isChecked(),
-                "glow_color": QColor(self.btn_glow_color.toolTip() or "#ffffff").name(),
-                "glow_thickness": int(self.spin_glow.value()),
-            }
-        saved = self.app.settings.value("saved_styles", {}, type=dict)
-        saved[name] = style_data
-        self.app.settings.setValue("saved_styles", saved)
-        self._refresh_style_presets()
-        self.style_preset_combo.setCurrentText(name)
-        self._update_style_buttons_state()
-        self.app._refresh_trans_visual_styles()
-        self.app.show_toast(f"Đã lưu style: {name}")
-
-    def _delete_style(self):
-        from PyQt6.QtWidgets import QMessageBox
-        name = self.style_preset_combo.currentText()
-        if name == "Chưa có style":
-            return
-        if QMessageBox.question(self, "Xóa Style", f"Xóa style '{name}'?") != QMessageBox.StandardButton.Yes:
-            return
-        saved = self.app.settings.value("saved_styles", {}, type=dict)
-        saved.pop(name, None)
-        self.app.settings.setValue("saved_styles", saved)
-        self._refresh_style_presets()
-        self.app._refresh_trans_visual_styles()
-        self.app.show_toast(f"Đã xóa style: {name}", "#e67e22")
 
     # ── Mask tab callbacks ────────────────────────────────────────
     def _on_edit_scope_toggled(self, checked):
@@ -1862,24 +2232,42 @@ class RibbonWidget(QTabWidget):
 
     def _on_brush_mode_toggled(self, checked):
         self.app.mask_brush_erase = checked
-        self.brush_mode_btn.setText("Tẩy (RMB)" if checked else "Vẽ (LMB)")
+        self.brush_mode_btn.setIcon(icon("eraser" if checked else "brush", 18))
+        set_tip(
+            self.brush_mode_btn,
+            "Đang tẩy mask" if checked else "Chuyển cọ sang tẩy",
+            "X",
+            "Nhấp để chuyển giữa vẽ và tẩy",
+        )
 
     def _on_mask_tool_selected(self, tool_id):
-        mode = "rect" if int(tool_id) == 1 else "brush"
-        self.app.set_mask_tool_mode(mode)
+        modes = {0: "brush", 1: "rect", 2: "move", 3: "resize", 4: "pen", 5: "fill"}
+        self.app.set_mask_tool_mode(modes.get(int(tool_id), "brush"))
 
     def _on_manual_tool_selected(self, tool_id):
         mode = "lasso" if int(tool_id) == 1 else "rect"
         self.app.set_manual_tool_mode(mode)
 
     def set_mask_tool_mode(self, mode):
-        is_rect = str(mode).lower() == "rect"
-        self.mask_tool_brush_btn.blockSignals(True)
-        self.mask_tool_rect_btn.blockSignals(True)
-        self.mask_tool_brush_btn.setChecked(not is_rect)
-        self.mask_tool_rect_btn.setChecked(is_rect)
-        self.mask_tool_brush_btn.blockSignals(False)
-        self.mask_tool_rect_btn.blockSignals(False)
+        buttons = {
+            "brush": self.mask_tool_brush_btn,
+            "rect": self.mask_tool_rect_btn,
+            "move": getattr(self, "mask_tool_move_btn", None),
+            "resize": getattr(self, "mask_tool_resize_btn", None),
+            "pen": getattr(self, "mask_tool_pen_btn", None),
+            "fill": getattr(self, "mask_tool_fill_btn", None),
+        }
+        active = buttons.get(str(mode).lower(), self.mask_tool_brush_btn)
+        for btn in buttons.values():
+            if not btn:
+                continue
+            btn.blockSignals(True)
+            btn.setChecked(btn is active)
+            btn.blockSignals(False)
+        for key, btn in getattr(self, "clean_tool_buttons", {}).items():
+            btn.blockSignals(True)
+            btn.setChecked(key == str(mode).lower())
+            btn.blockSignals(False)
 
     def set_manual_tool_mode(self, mode):
         is_lasso = str(mode).lower() == "lasso"
@@ -1896,6 +2284,47 @@ class RibbonWidget(QTabWidget):
             lasso_btn.blockSignals(False)
 
     # ── Translate tab callbacks ───────────────────────────────────
+    def edit_translation_prompt(self):
+        from PyQt6.QtWidgets import QInputDialog
+        current = str(self.app.settings.value(translation_prompt.CUSTOM_PROMPT_KEY, "", type=str) or "")
+        text, ok = QInputDialog.getMultiLineText(
+            self, "Prompt dịch riêng",
+            "Hướng dẫn thêm cho AI (ví dụ: xưng hô anh/em, giữ nguyên tên chiêu thức...).\n"
+            "Được gửi kèm style dịch ở mọi lần dịch:",
+            current,
+        )
+        if ok:
+            self.app.settings.setValue(translation_prompt.CUSTOM_PROMPT_KEY, text.strip())
+            self.app.show_toast("Đã lưu prompt dịch riêng" if text.strip() else "Đã xóa prompt dịch riêng")
+
+    def choose_translation_context_file(self):
+        from PyQt6.QtWidgets import QFileDialog
+        current = str(self.app.settings.value(translation_prompt.CONTEXT_FILE_KEY, "", type=str) or "")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Chọn file ngữ cảnh / tên nhân vật", current, "Văn bản (*.txt *.md);;Tất cả (*)",
+        )
+        if not path:
+            return
+        self.app.settings.setValue(translation_prompt.CONTEXT_FILE_KEY, path)
+        self._refresh_context_label()
+        text, truncated = translation_prompt.read_context_file(path)
+        if not text:
+            self.app.show_toast("File ngữ cảnh trống hoặc không đọc được", "#e67e22")
+        elif truncated:
+            self.app.show_toast(
+                f"File dài quá, chỉ gửi {translation_prompt.MAX_CONTEXT_CHARS} ký tự đầu tiên", "#e67e22",
+            )
+
+    def clear_translation_context_file(self):
+        self.app.settings.setValue(translation_prompt.CONTEXT_FILE_KEY, "")
+        self._refresh_context_label()
+
+    def _refresh_context_label(self):
+        path = str(self.app.settings.value(translation_prompt.CONTEXT_FILE_KEY, "", type=str) or "")
+        self.context_file_label.setText(os.path.basename(path) if path else "Chưa chọn file")
+        self.context_file_label.setToolTip(path)
+        self.btn_context_clear.setEnabled(bool(path))
+
     def _on_provider_changed(self, provider_name):
         is_openai = (provider_name == "OpenAI Compatible")
         is_openai_cloud = (provider_name == "OpenAI (Cloud GPT)")
@@ -1910,12 +2339,21 @@ class RibbonWidget(QTabWidget):
             "Baidu (translators)": "Cloud",
             "Helsinki-NLP (HF)": "Offline/Local",
         }.get(provider_name, "Unknown")
-        self.provider_kind_label.setText(f"Loại translator: {provider_kind}")
+        is_cloud = provider_kind == "Cloud"
+        self.provider_kind_label.setPixmap(icon("cloud" if is_cloud else "computer", 18).pixmap(18, 18))
+        set_tip(
+            self.provider_kind_label,
+            "Dịch qua Internet (Cloud)" if is_cloud else "Chạy trên máy (Offline/Local)",
+        )
         # Update model list
         self.model_combo.blockSignals(True)
         self.model_combo.clear()
         if is_openai:
-            self.model_combo.addItems(["gemma3", "llama3", "qwen2.5", "mistral", "gpt-4o-mini", "gpt-4o"])
+            local_models = self.app._list_ollama_models()
+            if local_models:
+                self.model_combo.addItems(local_models)
+            else:
+                self.model_combo.addItem("gemma3")
             self.model_combo.setEnabled(True)
         elif is_openai_cloud:
             self.model_combo.addItems(["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "gpt-5-mini"])
@@ -1924,6 +2362,7 @@ class RibbonWidget(QTabWidget):
             from .translator import GEMINI_MODELS
             self.model_combo.addItems(GEMINI_MODELS)
             self.model_combo.setEnabled(True)
+            self.app.request_gemini_models()
         elif is_hf:
             self.model_combo.addItems([
                 "Helsinki-NLP/opus-mt-ja-en",
@@ -1944,4 +2383,22 @@ class RibbonWidget(QTabWidget):
         self.app.translator = None
 
     def switch_to_edit_tab(self):
-        self.setCurrentIndex(self.edit_tab_index)
+        current = self.currentIndex()
+        if current != self.edit_tab_index:
+            self._tab_before_selection = current
+            self._auto_switching = True
+            try:
+                self.setCurrentIndex(self.edit_tab_index)
+            finally:
+                self._auto_switching = False
+
+    def restore_tab_after_deselect(self):
+        previous = self._tab_before_selection
+        self._tab_before_selection = None
+        if previous is not None and self.currentIndex() == self.edit_tab_index:
+            self.setCurrentIndex(previous)
+
+    def _on_current_tab_changed(self, _index):
+        # A tab picked by the user (or another feature) replaces the one to go back to.
+        if not self._auto_switching:
+            self._tab_before_selection = None

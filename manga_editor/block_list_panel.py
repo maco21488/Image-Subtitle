@@ -15,8 +15,17 @@ from PyQt6.QtWidgets import (
     QTextEdit,
     QStyledItemDelegate,
 )
-from PyQt6.QtCore import Qt, pyqtSignal, pyqtSignal as Signal, QSize
+from PyQt6.QtCore import Qt, pyqtSignal, pyqtSignal as Signal, QRect, QSize
 from PyQt6.QtGui import QKeyEvent
+
+ROW_MIN_HEIGHT = 28
+CELL_PADDING = 12  # horizontal text margins plus the editor frame
+
+
+def wrapped_height(font_metrics, text, width):
+    """Height needed to show `text` word-wrapped into `width` pixels, newlines included."""
+    flags = int(Qt.TextFlag.TextWordWrap.value) | int(Qt.AlignmentFlag.AlignLeft.value)
+    return font_metrics.boundingRect(QRect(0, 0, max(20, width), 100000), flags, text or " ").height()
 
 
 class MultiLineTextEdit(QTextEdit):
@@ -34,15 +43,25 @@ class MultiLineTextEdit(QTextEdit):
 
 
 class MultiLineTextDelegate(QStyledItemDelegate):
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._editors = {}  # (row, column) -> editor, so the row grows with the text being typed
+
     def createEditor(self, parent, option, index):
         if index.column() not in (1, 2):
             return super().createEditor(parent, option, index)
         editor = MultiLineTextEdit(parent)
         editor.setAcceptRichText(False)
         editor.setTabChangesFocus(True)
+        editor.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         editor.setPlaceholderText("Shift+Enter để xuống dòng, Enter để hoàn tất")
         editor.commitRequested.connect(lambda: self.commitData.emit(editor))
         editor.commitRequested.connect(lambda: self.closeEditor.emit(editor, QStyledItemDelegate.EndEditHint.SubmitModelCache))
+        key = (index.row(), index.column())
+        model = index.model()
+        self._editors[key] = editor
+        editor.destroyed.connect(lambda *_: self._editors.pop(key, None))
+        editor.textChanged.connect(lambda: self.sizeHintChanged.emit(model.index(*key)))
         return editor
 
     def setEditorData(self, editor, index):
@@ -65,11 +84,14 @@ class MultiLineTextDelegate(QStyledItemDelegate):
 
     def sizeHint(self, option, index):
         base = super().sizeHint(option, index)
-        if index.column() in (1, 2):
-            text = index.data() or ""
-            line_count = max(1, str(text).count("\n") + 1)
-            return QSize(base.width(), max(base.height(), 22 * line_count + 8))
-        return base
+        if index.column() not in (1, 2):
+            return base
+        editor = self._editors.get((index.row(), index.column()))
+        text = editor.toPlainText() if editor is not None else (index.data() or "")
+        tree = option.widget
+        width = tree.columnWidth(index.column()) if tree is not None else base.width()
+        height = wrapped_height(option.fontMetrics, str(text), width - CELL_PADDING) + CELL_PADDING
+        return QSize(base.width(), max(ROW_MIN_HEIGHT, height))
 
 
 class BlockListTree(QTreeWidget):
@@ -88,12 +110,15 @@ class BlockListTree(QTreeWidget):
         self.setDragDropMode(QAbstractItemView.DragDropMode.NoDragDrop)  # Disable built-in drag/drop
         self.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed)
         self.setAlternatingRowColors(True)
+        self.setWordWrap(True)
+        self.setTextElideMode(Qt.TextElideMode.ElideNone)
+        self.header().sectionResized.connect(lambda *_: self.scheduleDelayedItemsLayout())
         self.setColumnWidth(0, 50)
         self.setColumnWidth(1, 200)
         self.setColumnWidth(2, 200)
         self.setStyleSheet(
-            "QTreeWidget::item:selected { background-color: rgba(52, 152, 219, 0.18); border: 1px solid #2980b9; color: black; }"
-            "QTreeWidget::item:selected:active { background-color: rgba(52, 152, 219, 0.24); color: black; }"
+            "QTreeWidget::item:selected { background-color: rgba(38, 128, 235, 0.35); border: 1px solid #4d8fdd; color: #ffffff; }"
+            "QTreeWidget::item:selected:active { background-color: rgba(38, 128, 235, 0.45); color: #ffffff; }"
         )
 
         # Custom drag/drop variables
@@ -200,7 +225,7 @@ class BlockListPanel(QWidget):
         layout.addWidget(title)
 
         self.panel_info = QLabel("Danh sách gốc và dịch, sửa trực tiếp vào cột Dịch")
-        self.panel_info.setStyleSheet("color: #555555; font-size: 11px;")
+        self.panel_info.setStyleSheet("color: #9b9b9b; font-size: 11px;")
         layout.addWidget(self.panel_info)
 
         translation_box = QGroupBox("Bản dịch đang chỉnh")
@@ -299,9 +324,6 @@ class BlockListPanel(QWidget):
             item.setFlags(item.flags() | Qt.ItemFlag.ItemIsEditable)
             item.block = block
             self.tree.addTopLevelItem(item)
-            row_height = max(28, 22 * max(original.count("\n") + 1, translation.count("\n") + 1) + 6)
-            item.setSizeHint(1, QSize(self.tree.columnWidth(1), row_height))
-            item.setSizeHint(2, QSize(self.tree.columnWidth(2), row_height))
             if block.selected and selected_idx == -1:
                 selected_idx = index
         # Sync tree highlight to canvas selection without emitting signals
@@ -354,18 +376,8 @@ class BlockListPanel(QWidget):
         if block is None:
             return
         text = item.text(column)
-        row_height = max(
-            28,
-            22 * max(item.text(1).count("\n") + 1, item.text(2).count("\n") + 1) + 6,
-        )
-        item.setSizeHint(1, QSize(self.tree.columnWidth(1), row_height))
-        item.setSizeHint(2, QSize(self.tree.columnWidth(2), row_height))
-        if column == 1:  # Gốc
-            block.text = text
-        elif column == 2:  # Dịch
-            self._ensure_translation_length(block, self.translation_index + 1)
-            block.translations[self.translation_index] = text
-        self.text_changed.emit(self.blocks.index(block), column, text, self.translation_index)
+        if column in (1, 2):
+            self.text_changed.emit(self.blocks.index(block), column, text, self.translation_index)
 
     def _ensure_translation_length(self, block, index):
         while len(block.translations) <= index:
@@ -402,8 +414,6 @@ class BlockListPanel(QWidget):
         for row, block in enumerate(self.blocks):
             if row >= len(lines):
                 break
-            self._ensure_translation_length(block, target_index)
-            block.translations[target_index] = lines[row]
             item = self.tree.topLevelItem(row)
             if item is not None:
                 item.setText(2, lines[row])
@@ -480,13 +490,10 @@ class BlockListPanel(QWidget):
             block = self.blocks[row]
             item = self.tree.topLevelItem(row)
             if col == 1:
-                block.text = value
                 if item is not None:
                     item.setText(1, value)
                 self.text_changed.emit(row, 1, value, self.translation_index)
             else:
-                self._ensure_translation_length(block, self.translation_index)
-                block.translations[self.translation_index] = value
                 if item is not None:
                     item.setText(2, value)
                 self.text_changed.emit(row, 2, value, self.translation_index)

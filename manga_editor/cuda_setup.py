@@ -239,6 +239,10 @@ def setup_cuda_on_startup() -> bool:
         True nếu everything is OK
     """
     frozen = getattr(sys, 'frozen', False)
+    if os.environ.get("MANGA_SKIP_CUDA_SETUP"):
+        # The portable release installs the right PyTorch build itself; never swap it at startup.
+        import importlib.util
+        return importlib.util.find_spec("torch") is not None
     try:
         import torch
         # PyTorch đã được cài đặt

@@ -1,14 +1,21 @@
-"""Inline rich-text editor overlay and formatting toolbar for the manga canvas."""
+"""Inline rich-text editor for the manga canvas.
 
+Typing goes to a hidden QTextEdit whose document has exactly the layout the canvas draws (image pixels, shared via
+`text_layout`); the canvas draws the text, an overlay draws the caret and selection, and mouse clicks are mapped to
+characters through that same layout, so what is clicked is what is seen at any zoom or rotation.
+"""
+
+import time
+
+from PyQt6 import sip
 from PyQt6.QtWidgets import (
     QTextEdit, QWidget, QHBoxLayout, QPushButton,
     QFontComboBox, QSpinBox, QColorDialog, QApplication,
 )
-from PyQt6.QtGui import (
-    QFont, QColor, QTextCharFormat, QTextCursor, QKeySequence,
-    QShortcut, QPalette, QTextOption,
-)
-from PyQt6.QtCore import Qt, QRectF, QPointF, QSizeF, pyqtSignal
+from PyQt6.QtGui import QFont, QColor, QPen, QTextCharFormat, QTextCursor, QPainter, QTransform
+from PyQt6.QtCore import Qt, QPoint, QPointF, QRectF, QTimer, pyqtSignal
+
+from . import text_layout
 
 
 class FormatToolbar(QWidget):
@@ -90,29 +97,38 @@ class FormatToolbar(QWidget):
     def attach_editor(self, editor):
         self._editor = editor
 
+    def _live_editor(self):
+        # The editor can be deleted while this toolbar still gets signals (late font-combo notifications).
+        if self._editor is not None and sip.isdeleted(self._editor):
+            self._editor = None
+        return self._editor
+
     def _current_format(self):
-        if self._editor is None:
+        editor = self._live_editor()
+        if editor is None:
             return QTextCharFormat()
-        return self._editor.currentCharFormat()
+        return editor.currentCharFormat()
 
     def update_from_cursor(self):
         """Sync toolbar buttons with the format at the current cursor position."""
-        if self._editor is None:
+        if self._live_editor() is None:
             return
         self._updating = True
         fmt = self._current_format()
         self.bold_btn.setChecked(fmt.fontWeight() == QFont.Weight.Bold)
         self.italic_btn.setChecked(fmt.fontItalic())
         self.underline_btn.setChecked(fmt.fontUnderline())
-        font_family = fmt.fontFamily()
+        # Not fmt.fontFamily(): on an empty paragraph (its whole text was just deleted) it crashes Qt natively.
+        families = fmt.fontFamilies()
+        font_family = str(families[0]) if families else ""
         if font_family:
             self.font_combo.setCurrentFont(QFont(font_family))
-        size = int(fmt.fontPointSize()) if fmt.fontPointSize() > 0 else 12
+        size = int(round(fmt.fontPointSize())) if fmt.fontPointSize() > 0 else 12
         self.size_spin.setValue(size)
         self._updating = False
 
     def _apply_format(self, fmt):
-        if self._editor is None or self._updating:
+        if self._live_editor() is None or self._updating:
             return
         cursor = self._editor.textCursor()
         if cursor.hasSelection():
@@ -161,11 +177,49 @@ class FormatToolbar(QWidget):
         self._apply_format(fmt)
 
 
+class InlineCaretOverlay(QWidget):
+    """Selection highlight and caret over the canvas, drawn through the box's own transform (zoom, offset, rotation)."""
+
+    def __init__(self, canvas, editor):
+        super().__init__(canvas)
+        self._editor = editor
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground)
+        self.setAutoFillBackground(False)
+
+    def paintEvent(self, event):
+        editor = self._editor
+        if editor is None or editor.is_closed():
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setTransform(editor.canvas_transform())
+        if editor.textCursor().hasSelection():
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(0, 120, 215, 110))
+            for rect in editor.selection_rects():
+                painter.drawRect(rect)
+        elif editor.caret_visible():
+            rect = editor.caret_rect_local()
+            for color, width in ((QColor(0, 0, 0, 150), 3.0), (QColor(255, 255, 255), 1.0)):
+                pen = QPen(color, width)
+                pen.setCosmetic(True)  # stays a hairline at any zoom
+                painter.setPen(pen)
+                painter.drawLine(QPointF(rect.x(), rect.y()), QPointF(rect.x(), rect.bottom()))
+        painter.end()
+
+
 class InlineTextEditor(QTextEdit):
-    """A QTextEdit that overlays the canvas for in-place rich text editing."""
+    """Input layer over the canvas: it takes the typing, the canvas keeps drawing the text.
+
+    The widget itself paints nothing and ignores the mouse. Its document is laid out in image pixels with the
+    same configuration the canvas uses, so `render_document()` can be drawn as is and mouse positions map to
+    characters through the very layout that is on screen.
+    """
 
     editing_finished = pyqtSignal(object, str)  # (block, html_text)
     editing_cancelled = pyqtSignal()
+    content_changed = pyqtSignal()  # the canvas should redraw this box from render_document()
 
     def __init__(self, parent_canvas, block, app, display_lang_index=0):
         super().__init__(parent_canvas)
@@ -173,43 +227,48 @@ class InlineTextEditor(QTextEdit):
         self.app = app
         self.display_lang_index = display_lang_index
         self._toolbar = None
+        self._overlay = None
         self._committed = False
         self._block_html_text = getattr(block, "html_text", {}) or {}
         self._block_translations = getattr(block, "translations", []) or []
         self._block_text = getattr(block, "text", "")
+        self._had_html = bool(self._block_html_text.get(display_lang_index))
+        self._preedit = ""
+        self._caret_on = True
+        self._laying_out = False
+        self._dragging = False
+        self._last_double_click = 0.0
 
         self.setAcceptRichText(True)
         self.setFrameShape(QTextEdit.Shape.NoFrame)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.setLineWrapMode(QTextEdit.LineWrapMode.WidgetWidth)
-        self.setWordWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        self.setContentsMargins(0, 0, 0, 0)
-        self.setViewportMargins(0, 0, 0, 0)
         self.setAutoFillBackground(False)
-        self.document().setDocumentMargin(0)
-        text_option = QTextOption()
-        text_option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        self.document().setDefaultTextOption(text_option)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.viewport().setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        # Transparent and borderless: the canvas draws the box, its background, the text and its effects.
         self.setStyleSheet("QTextEdit { background: transparent; border: none; padding: 0px; margin: 0px; }")
 
-        # Semi-transparent background so user sees the image beneath
-        palette = self.palette()
-        palette.setColor(QPalette.ColorRole.Base, QColor(255, 255, 255, 180))
-        self.setPalette(palette)
-        self.setStyleSheet("QTextEdit { border: 2px solid #0078d4; border-radius: 2px; }")
-
-        # Set default font from block
         font_family = getattr(block, "font_family", None) or "Arial"
-        font_size = int(getattr(block, "font_size", 12) or 12)
-        default_font = QFont(font_family, font_size)
+        resolve_font = getattr(app, "_effective_font_family", None)
+        if callable(resolve_font):
+            font_family = resolve_font(font_family) or font_family  # the canvas draws with this family
+        font_size = int(block.get_font_size(display_lang_index) or 12)
+        default_font = QFont(font_family)
+        default_font.setPointSizeF(float(font_size))
         default_font.setBold(bool(getattr(block, "font_bold", False)))
         default_font.setItalic(bool(getattr(block, "font_italic", False)))
         default_font.setUnderline(bool(getattr(block, "font_underline", False)))
+        self._default_font = default_font
         self.setFont(default_font)
-        self.document().setDefaultFont(default_font)
 
         # Load existing content
+        text_color = getattr(block, "text_color", None)
+        if isinstance(text_color, str):
+            text_color = QColor(text_color)
+        if not isinstance(text_color, QColor) or not text_color.isValid():
+            text_color = QColor("#000000")
+        self._base_family, self._base_size, self._base_color = font_family, float(font_size), text_color
         html = self._block_html_text.get(display_lang_index)
         if html:
             self.setHtml(html)
@@ -230,35 +289,230 @@ class InlineTextEditor(QTextEdit):
                     fmt.setFontItalic(True)
                 if default_font.underline():
                     fmt.setFontUnderline(True)
-                text_color = getattr(block, "text_color", None)
-                if isinstance(text_color, str):
-                    try:
-                        text_color = QColor(text_color)
-                    except Exception:
-                        text_color = QColor("#000000")
-                if not isinstance(text_color, QColor):
-                    text_color = QColor("#000000")
                 fmt.setForeground(text_color)
                 cursor.mergeCharFormat(fmt)
                 cursor.clearSelection()
                 self.setTextCursor(cursor)
 
-        # Position overlay on canvas
-        self._reposition()
-
-        # Ensure document width matches text wrapping used by the canvas renderer
-        self._sync_document_layout()
+        self._apply_layout()
+        self.setGeometry(parent_canvas.rect())
+        self._overlay = InlineCaretOverlay(parent_canvas, self)
+        self._overlay.setGeometry(parent_canvas.rect())
 
         # Connect cursor changes to toolbar sync
         self.cursorPositionChanged.connect(self._on_cursor_moved)
+        self.selectionChanged.connect(self._refresh_overlay)
         self.currentCharFormatChanged.connect(self._on_format_at_cursor)
 
-        self.show()
-        self.setFocus()
-        # Select all initially for convenience
         cursor = self.textCursor()
         cursor.movePosition(QTextCursor.MoveOperation.End)
         self.setTextCursor(cursor)
+
+        self._blink = QTimer(self)
+        self._blink.timeout.connect(self._toggle_caret)
+        self.document().contentsChanged.connect(self._on_contents_changed)
+
+    def begin_editing(self):
+        """Show the editor and start the caret."""
+        self.show()
+        self._overlay.show()
+        self._overlay.raise_()
+        self.setFocus()
+        flash = QApplication.cursorFlashTime()
+        if flash > 0:
+            self._blink.start(max(100, flash // 2))
+
+    def is_closed(self):
+        return self._committed
+
+    def caret_visible(self):
+        return self._caret_on and self.hasFocus()
+
+    def _refresh_overlay(self):
+        if self._overlay is not None and not sip.isdeleted(self._overlay):
+            self._overlay.update()
+
+    def _toggle_caret(self):
+        self._caret_on = not self._caret_on
+        self._refresh_overlay()
+
+    def _apply_layout(self):
+        """Lay the document out exactly as the canvas does (QTextEdit would otherwise round the width to whole pixels)."""
+        if self._laying_out:
+            return
+        self._laying_out = True
+        try:
+            self.setLineWrapMode(QTextEdit.LineWrapMode.FixedPixelWidth)
+            self.setLineWrapColumnOrWidth(max(1, int(text_layout.box_width(self.block))))
+            text_layout.configure_document(self.document(), self.block, self._default_font)
+        finally:
+            self._laying_out = False
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._apply_layout()
+
+    def _on_contents_changed(self):
+        self._caret_on = True
+        if abs(self.document().textWidth() - text_layout.box_width(self.block)) > 1e-6:
+            self._apply_layout()
+        self._refresh_overlay()
+        self.content_changed.emit()
+
+    def uses_rich_text(self):
+        """True when the box needs HTML: it had some, or the text now carries formatting beyond the box's style."""
+        return self._had_html or self._has_custom_formatting()
+
+    def _has_custom_formatting(self):
+        block = self.document().begin()
+        while block.isValid():
+            for fragment in block.textFormats():
+                if fragment.length <= 0:
+                    continue
+                fmt = fragment.format
+                families = fmt.fontFamilies()
+                if families and str(families[0]) != self._base_family:
+                    return True
+                size = fmt.fontPointSize()
+                if size > 0 and abs(size - self._base_size) > 0.05:
+                    return True
+                if (fmt.fontWeight() >= QFont.Weight.DemiBold) != bool(getattr(self.block, "font_bold", False)):
+                    return True
+                if fmt.fontItalic() != bool(getattr(self.block, "font_italic", False)):
+                    return True
+                if fmt.fontUnderline() != bool(getattr(self.block, "font_underline", False)):
+                    return True
+                brush = fmt.foreground()
+                if brush.style() != Qt.BrushStyle.NoBrush and brush.color().rgb() != self._base_color.rgb():
+                    return True
+            block = block.next()
+        return False
+
+    def render_document(self):
+        """The document the canvas draws for the box: this one, plus the text still being composed (IME)."""
+        if not self._preedit:
+            return self.document()
+        clone = self.document().clone()
+        cursor = QTextCursor(clone)
+        cursor.setPosition(self.textCursor().position())
+        cursor.insertText(self._preedit)
+        text_layout.configure_document(clone, self.block, self._default_font)
+        return clone
+
+    def render_key(self):
+        """Changes whenever what `render_document()` shows changes."""
+        return (self.document().revision(), self._preedit, self.textCursor().position())
+
+    def inputMethodEvent(self, event):
+        self._preedit = event.preeditString()
+        super().inputMethodEvent(event)
+        self.content_changed.emit()
+
+    def inputMethodQuery(self, query, *args):
+        if query == Qt.InputMethodQuery.ImCursorRectangle:
+            rect = self.caret_rect_local()
+            return self.canvas_transform().mapRect(QRectF(rect.x(), rect.y(), 1.0, rect.height())).toAlignedRect()
+        return super().inputMethodQuery(query, *args)
+
+    def paintEvent(self, event):
+        # Nothing is painted here: the canvas draws the text and the overlay draws the caret and selection.
+        pass
+
+    # ── Geometry shared with the canvas ───────────────────────────────────
+    def _shift_wide(self):
+        # Plain boxes are drawn line by line, which lets over-wide lines overflow both sides.
+        return not self.uses_rich_text()
+
+    def doc_origin(self):
+        return text_layout.document_origin(self.block, self.document())
+
+    def canvas_transform(self):
+        """Document coordinates to canvas pixels: box rotation, image offset and zoom, as the canvas paints them."""
+        zoom = float(self.app.zoom_factor)
+        offset = self.app.canvas_preview_offset
+        transform = QTransform()
+        transform.scale(zoom, zoom)
+        transform.translate(offset.x(), offset.y())
+        center = self.block.rect.center()
+        transform.translate(center.x(), center.y())
+        transform.rotate(self.block.angle)
+        transform.translate(-center.x(), -center.y())
+        origin = self.doc_origin()
+        transform.translate(origin.x(), origin.y())
+        return transform
+
+    def caret_rect_local(self):
+        return text_layout.caret_rect(self.document(), self.block, self.textCursor().position(), self._shift_wide())
+
+    def selection_rects(self):
+        cursor = self.textCursor()
+        return text_layout.selection_rects(
+            self.document(), self.block, cursor.selectionStart(), cursor.selectionEnd(), self._shift_wide(),
+        )
+
+    def _to_document_point(self, image_pos):
+        inverse, ok = text_layout.block_transform(self.block).inverted()
+        local = inverse.map(image_pos) if ok else QPointF(image_pos)
+        return local - self.doc_origin()
+
+    def contains_point(self, image_pos):
+        """True when `image_pos` (image coordinates) is on the box or on the text that overflows it."""
+        doc = self.document()
+        inverse, ok = text_layout.block_transform(self.block).inverted()
+        if not ok:
+            return False
+        area = QRectF(self.doc_origin(), doc.size()).united(self.block.rect)
+        return area.contains(inverse.map(image_pos))
+
+    def position_at(self, image_pos):
+        return text_layout.position_at(self.document(), self.block, self._to_document_point(image_pos), self._shift_wide())
+
+    def handle_mouse(self, kind, image_pos, event):
+        """Mouse input from the canvas; True when it was used for editing (a click outside commits and is not used)."""
+        if self._committed:
+            return False
+        inside = self.contains_point(image_pos)
+        if kind == "move":
+            if self._dragging and event.buttons() & Qt.MouseButton.LeftButton:
+                cursor = self.textCursor()
+                cursor.setPosition(self.position_at(image_pos), QTextCursor.MoveMode.KeepAnchor)
+                self.setTextCursor(cursor)
+                return True
+            if inside:
+                self.parentWidget().setCursor(Qt.CursorShape.IBeamCursor)
+            return inside
+        if kind == "release":
+            was_dragging, self._dragging = self._dragging, False
+            return was_dragging
+        if event.button() != Qt.MouseButton.LeftButton:
+            return False
+        if not inside:
+            if kind == "press":
+                self.commit()
+            return False
+        cursor = self.textCursor()
+        position = self.position_at(image_pos)
+        now = time.monotonic()
+        if kind == "double":
+            cursor.setPosition(position)
+            cursor.select(QTextCursor.SelectionType.WordUnderCursor)
+            self._last_double_click = now
+            self._dragging = False
+        elif now - self._last_double_click < QApplication.doubleClickInterval() / 1000.0:
+            cursor.setPosition(position)
+            cursor.movePosition(QTextCursor.MoveOperation.StartOfBlock)
+            cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
+            self._last_double_click = 0.0
+            self._dragging = False
+        elif event.modifiers() & Qt.KeyboardModifier.ShiftModifier:
+            cursor.setPosition(position, QTextCursor.MoveMode.KeepAnchor)
+            self._dragging = True
+        else:
+            cursor.setPosition(position)
+            self._dragging = True
+        self.setTextCursor(cursor)
+        self.setFocus()
+        return True
 
     def _get_plain_text(self):
         translations = self._block_translations
@@ -268,52 +522,16 @@ class InlineTextEditor(QTextEdit):
             return translations[1] or self._block_text
         return self._block_text
 
-    def _reposition(self):
-        """Map block's image-space rect to canvas widget coordinates."""
-        zoom = self.app.zoom_factor
-        offset = self.app.canvas_preview_offset
-        r = self.block.rect
-        x = (r.x() + offset.x()) * zoom
-        y = (r.y() + offset.y()) * zoom
-        w = r.width() * zoom
-        h = r.height() * zoom
-        self.setGeometry(int(x), int(y), int(w), int(h))
-        self._sync_document_layout()
-        self._sync_vertical_alignment()
-
-    def _sync_vertical_alignment(self):
-        if self.block is None:
-            return
-        v_align = getattr(self.block, "v_align", "center")
-        doc_height = self.document().size().height()
-        widget_height = max(1, self.height())
-        if v_align == "top":
-            top_margin = 0
-        elif v_align == "bottom":
-            top_margin = max(0, int(widget_height - doc_height))
-        else:
-            top_margin = max(0, int((widget_height - doc_height) / 2))
-        self.setViewportMargins(0, top_margin, 0, 0)
-
-    def _sync_document_layout(self):
-        line_wrap_width = max(1, self.width() - 4)
-        self.setLineWrapMode(QTextEdit.LineWrapMode.FixedPixelWidth)
-        self.setLineWrapColumnOrWidth(line_wrap_width)
-        self.document().setTextWidth(line_wrap_width)
-        self.document().setPageSize(QSizeF(line_wrap_width, 1_000_000))
-        self.setContentsMargins(0, 0, 0, 0)
-        self.setViewportMargins(0, 0, 0, 0)
-        text_option = QTextOption()
-        text_option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-        if getattr(self.block, "h_align", "center") == "right":
-            text_option.setAlignment(Qt.AlignmentFlag.AlignRight)
-        elif getattr(self.block, "h_align", "center") == "center":
-            text_option.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        else:
-            text_option.setAlignment(Qt.AlignmentFlag.AlignLeft)
-        self.document().setDefaultTextOption(text_option)
-        self.setAlignment(text_option.alignment())
-        self._sync_vertical_alignment()
+    def sync_view(self):
+        """Follow canvas resizes, zoom and image offset changes while the editor is open."""
+        canvas = self.parentWidget()
+        if canvas is not None:
+            if self.geometry() != canvas.rect():
+                self.setGeometry(canvas.rect())
+            if self._overlay is not None and self._overlay.geometry() != canvas.rect():
+                self._overlay.setGeometry(canvas.rect())
+        self._refresh_overlay()
+        self._position_toolbar()
 
     def attach_toolbar(self, toolbar):
         self._toolbar = toolbar
@@ -322,16 +540,21 @@ class InlineTextEditor(QTextEdit):
         self._position_toolbar()
 
     def _position_toolbar(self):
-        """Position toolbar above the editor."""
+        """Position toolbar above the box."""
         if self._toolbar is None:
             return
-        # Map editor's top-left to global, then place toolbar above
-        global_pos = self.mapToGlobal(self.rect().topLeft())
+        bounds = text_layout.block_transform(self.block).mapRect(QRectF(self.block.rect))
+        zoom = float(self.app.zoom_factor)
+        offset = self.app.canvas_preview_offset
+        corner = QPoint(int((bounds.x() + offset.x()) * zoom), int((bounds.y() + offset.y()) * zoom))
+        global_pos = self.mapToGlobal(corner)
         tb_height = self._toolbar.sizeHint().height()
         self._toolbar.move(global_pos.x(), global_pos.y() - tb_height - 4)
         self._toolbar.show()
 
     def _on_cursor_moved(self):
+        self._caret_on = True
+        self._refresh_overlay()
         if self._toolbar:
             self._toolbar.update_from_cursor()
 
@@ -361,6 +584,11 @@ class InlineTextEditor(QTextEdit):
             self._toolbar.hide()
             self._toolbar.attach_editor(None)
         self.hide()
+        self._blink.stop()
+        if self._overlay is not None and not sip.isdeleted(self._overlay):
+            self._overlay.hide()
+            self._overlay.deleteLater()
+        self._overlay = None
         self.deleteLater()
 
     def keyPressEvent(self, event):
@@ -410,7 +638,6 @@ class InlineTextEditor(QTextEdit):
         if self._toolbar and self._focus_is_on_toolbar():
             return
         # Use a short delay so popup windows can register as focus targets
-        from PyQt6.QtCore import QTimer
         QTimer.singleShot(100, self._check_focus_and_maybe_commit)
         super().focusOutEvent(event)
 

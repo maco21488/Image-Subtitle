@@ -1,6 +1,6 @@
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QLabel, QSizePolicy, QMenu
 from PyQt6.QtGui import QPixmap, QColor, QAction
-from PyQt6.QtCore import Qt, pyqtSignal, QSize
+from PyQt6.QtCore import Qt, pyqtSignal, QSize, QEvent, QTimer
 
 
 class ThumbnailPanel(QWidget):
@@ -14,6 +14,7 @@ class ThumbnailPanel(QWidget):
         self.images = []  # List of (image_path, QPixmap)
         self.selected_index = -1
         self.thumbnail_size = 100
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         
         # Layout
         layout = QVBoxLayout(self)
@@ -23,6 +24,8 @@ class ThumbnailPanel(QWidget):
         # Scroll area for thumbnails
         self.scroll_area = QScrollArea()
         self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.installEventFilter(self)
+        self.scroll_area.viewport().installEventFilter(self)
         
         # Container for thumbnail widgets
         self.thumbnails_container = QWidget()
@@ -44,6 +47,8 @@ class ThumbnailPanel(QWidget):
         """Insert an image thumbnail at a specific index."""
         index = max(0, min(index, len(self.images)))
         self.images.insert(index, (image_path, pixmap))
+        if 0 <= self.selected_index and index <= self.selected_index:
+            self.selected_index += 1
         self._create_thumbnail(index)
         self._reindex_labels()
         
@@ -54,6 +59,8 @@ class ThumbnailPanel(QWidget):
         # Create clickable label
         label = ThumbnailLabel(self)
         label.index = index
+        label.installEventFilter(self)
+        label.clicked.connect(lambda: self.setFocus(Qt.FocusReason.MouseFocusReason))
         label.clicked.connect(lambda lbl=label: self.select_image(lbl.index))
         label.remove_requested.connect(self.remove_requested.emit)
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -66,6 +73,12 @@ class ThumbnailPanel(QWidget):
         # Update thumbnail display
         self._update_thumbnail_display(index)
     
+    def replace_pixmap(self, index, pixmap):
+        """Show an edited page in its existing thumbnail slot."""
+        if 0 <= index < len(self.images):
+            self.images[index] = (self.images[index][0], pixmap)
+            self._update_thumbnail_display(index)
+
     def _update_thumbnail_display(self, index):
         """Update the display of a specific thumbnail"""
         if 0 <= index < len(self.thumbnail_labels):
@@ -93,15 +106,59 @@ class ThumbnailPanel(QWidget):
             self.selected_index = index
             self.thumbnail_labels[index].set_selected(True)
             
-            # Scroll to selected thumbnail
-            self.thumbnail_labels[index].scrollIntoView(
-                self.scroll_area,
-                Qt.AlignmentFlag.AlignVCenter
-            )
+            # Scroll to selected thumbnail once the layout has placed it
+            self.thumbnails_layout.activate()
+            label = self.thumbnail_labels[index]
+
+            def _scroll_to_label(lbl=label):
+                try:
+                    lbl.scrollIntoView(self.scroll_area, Qt.AlignmentFlag.AlignVCenter)
+                except RuntimeError:
+                    pass  # label was removed before the timer fired
+
+            QTimer.singleShot(0, _scroll_to_label)
             
             # Emit signal
             self.image_selected.emit(index)
     
+    def _navigate_by_key(self, event):
+        if event.modifiers() != Qt.KeyboardModifier.NoModifier:
+            return False
+        if event.key() in (Qt.Key.Key_Up, Qt.Key.Key_PageUp):
+            direction = -1
+        elif event.key() in (Qt.Key.Key_Down, Qt.Key.Key_PageDown):
+            direction = 1
+        else:
+            return False
+        if self.images:
+            index = 0 if self.selected_index < 0 else self.selected_index + direction
+            if 0 <= index < len(self.images) and index != self.selected_index:
+                self.select_image(index)
+        event.accept()
+        return True
+
+    def event(self, event):
+        # Without this the window's Up/Down shortcuts (nudge blocks) swallow the keys before keyPressEvent sees them.
+        if event.type() == QEvent.Type.ShortcutOverride and self._is_navigation_key(event):
+            event.accept()
+            return True
+        return super().event(event)
+
+    @staticmethod
+    def _is_navigation_key(event):
+        return event.modifiers() == Qt.KeyboardModifier.NoModifier and event.key() in (
+            Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown,
+        )
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.KeyPress and self._navigate_by_key(event):
+            return True
+        return super().eventFilter(obj, event)
+
+    def keyPressEvent(self, event):
+        if not self._navigate_by_key(event):
+            super().keyPressEvent(event)
+
     def get_current_image(self):
         """Get the currently selected image"""
         if 0 <= self.selected_index < len(self.images):
@@ -198,14 +255,14 @@ class ThumbnailLabel(QLabel):
             self.setStyleSheet("""
                 QLabel {
                     border: 3px solid #2ecc71;
-                    background-color: #ecf0f1;
+                    background-color: #2b2b2b;
                 }
             """)
         else:
             self.setStyleSheet("""
                 QLabel {
-                    border: 1px solid #bdc3c7;
-                    background-color: white;
+                    border: 1px solid #555555;
+                    background-color: #2b2b2b;
                 }
             """)
     

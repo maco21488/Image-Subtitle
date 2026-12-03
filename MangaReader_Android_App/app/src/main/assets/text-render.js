@@ -20,17 +20,25 @@ function hexToRgba(color, alpha) {
   return `rgba(${(value >> 16) & 255}, ${(value >> 8) & 255}, ${value & 255}, ${alpha})`;
 }
 
+// Per-slot size (0 original, 1 translation 1, 2 translation 2) with the legacy shared size as fallback, like TextBlock.get_font_size.
+function fontSizeForSlot(block, slot) {
+  const sizes = block.font_sizes && typeof block.font_sizes === 'object' ? block.font_sizes : {};
+  const size = parseNumber(sizes[String(slot)] ?? sizes[slot] ?? block.font_size ?? block.fontSize, 12);
+  return size > 0 ? size : 12;
+}
+
 // Defaults match TextBlock.from_dict in models.py.
-function resolveBlockStyle(block) {
+function resolveBlockStyle(block, slot = 0) {
   const hasOutline = block.has_outline ?? true;
   return {
-    family: block.font_family || 'Comic Sans MS',
-    size: parseNumber(block.font_size, 12) * PT_TO_PX,
+    family: block.font_family || 'HL-Comic1unicode',
+    size: fontSizeForSlot(block, slot) * PT_TO_PX,
     bold: Boolean(block.font_bold),
     italic: Boolean(block.font_italic),
     underline: Boolean(block.font_underline),
     strike: false,
     color: block.text_color || '#000000',
+    opacity: Math.min(1, Math.max(0, parseNumber(block.text_opacity, 1))),
     outline: hasOutline ? parseNumber(block.outline_thickness ?? block.outline_size, 4) : 0,
     outlineColor: block.outline_color || '#ffffff',
     glow: block.has_glow ? parseNumber(block.glow_thickness ?? block.glow_size, 10) : 0,
@@ -52,11 +60,12 @@ function fontMetricsOf(ctx, style) {
 }
 
 // Glow layers, then outline, then fill: same order and alpha ramp as the editor's path rendering.
+// style.phase 'effects' paints only glow and outline, 'fill' only the letters (see paintHollow).
 function paintRun(ctx, text, x, y, style) {
   if (/\S/.test(text)) {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
-    if (style.glow > 0) {
+    if (style.phase !== 'fill' && style.glow > 0) {
       for (let thickness = style.glow; thickness > 0; thickness -= 2) {
         const alpha = Math.max(0, Math.floor(40 * (1 - thickness / style.glow)));
         ctx.strokeStyle = hexToRgba(style.glowColor, alpha / 255);
@@ -64,15 +73,17 @@ function paintRun(ctx, text, x, y, style) {
         ctx.strokeText(text, x, y);
       }
     }
-    if (style.outline > 0) {
+    if (style.phase !== 'fill' && style.outline > 0) {
       ctx.strokeStyle = style.outlineColor;
       ctx.lineWidth = style.outline;
       ctx.strokeText(text, x, y);
     }
-    ctx.fillStyle = style.color;
-    ctx.fillText(text, x, y);
+    if (style.phase !== 'effects') {
+      ctx.fillStyle = style.color;
+      ctx.fillText(text, x, y);
+    }
   }
-  if (style.underline || style.strike) {
+  if ((style.underline || style.strike) && style.phase !== 'effects') {
     ctx.fillStyle = style.color;
     const width = ctx.measureText(text).width;
     const thickness = Math.max(1, style.size / 14);
@@ -89,12 +100,9 @@ function wrapLines(ctx, text, limit, keepNewlines) {
     paragraph.split(/\s+/).filter(Boolean).forEach((word) => {
       const candidate = current ? `${current} ${word}` : word;
       if (ctx.measureText(candidate).width <= width) { current = candidate; return; }
-      if (current) { lines.push(current); current = ''; }
-      if (ctx.measureText(word).width <= width) { current = word; return; }
-      Array.from(word).forEach((char) => {
-        if (current && ctx.measureText(current + char).width > width) { lines.push(current); current = ''; }
-        current += char;
-      });
+      // A word wider than the box stays whole on its own line and overflows instead of being split.
+      if (current) lines.push(current);
+      current = word;
     });
     lines.push(current);
   });
@@ -226,29 +234,29 @@ function layoutRichLines(ctx, paragraphs, width) {
       line = newLine();
     };
     grow(paragraph.base);
+    // A word is unbreakable even when its styling changes midway.
+    const units = [];
+    let word = null;
+    const flushWord = () => { if (word) units.push(word); word = null; };
     paragraph.runs.forEach((run) => {
-      grow(run);
-      if (run.br) { finish(true); wrapped = false; grow(run); return; }
+      if (run.br) { flushWord(); units.push({ lineBreak: true, run }); return; }
+      ctx.font = fontOf(run);
       run.text.split(/(\s+)/).filter(Boolean).forEach((token) => {
-        ctx.font = fontOf(run);
-        const isSpace = /^\s+$/.test(token);
-        if (isSpace && !line.items.length && wrapped) return;
-        const tokenWidth = ctx.measureText(token).width;
-        if (!isSpace && line.items.length && line.width + tokenWidth > width) { finish(false); wrapped = true; grow(run); }
-        if (!isSpace && tokenWidth > width) {
-          Array.from(token).forEach((char) => {
-            const charWidth = ctx.measureText(char).width;
-            if (line.items.length && line.width + charWidth > width) { finish(false); grow(run); }
-            line.items.push({ text: char, run, width: charWidth, isSpace: false });
-            line.width += charWidth;
-          });
-          wrapped = false;
-          return;
-        }
-        line.items.push({ text: token, run, width: tokenWidth, isSpace });
-        line.width += tokenWidth;
-        wrapped = false;
+        const item = { text: token, run, width: ctx.measureText(token).width, isSpace: /^\s+$/.test(token) };
+        if (item.isSpace) { flushWord(); units.push({ items: [item], width: item.width, isSpace: true }); return; }
+        word = word || { items: [], width: 0, isSpace: false };
+        word.items.push(item);
+        word.width += item.width;
       });
+    });
+    flushWord();
+    units.forEach((unit) => {
+      if (unit.lineBreak) { grow(unit.run); finish(true); wrapped = false; grow(unit.run); return; }
+      if (unit.isSpace && !line.items.length && wrapped) return;
+      // A word wider than the box stays whole on its own line and overflows instead of being split.
+      if (!unit.isSpace && line.items.length && line.width + unit.width > width) { finish(false); wrapped = true; }
+      unit.items.forEach((item) => { grow(item.run); line.items.push(item); line.width += item.width; });
+      wrapped = false;
     });
     if (line.items.length || lines.length === startCount) finish(true);
   });
@@ -413,23 +421,52 @@ function drawWarped(ctx, block, w, h, style, paint) {
   }
 }
 
+// Letters that are not fully opaque must not hide the picture under glow/outline, so those are painted on their own layer,
+// the letters are cut out of it, and the letters go on top at their opacity.
+function paintHollow(target, w, h, style, paint) {
+  const pad = Math.ceil(Math.max(w, h) * 0.4 + style.outline + style.glow + 8);
+  const matrix = target.getTransform();
+  const scale = Math.min(Math.hypot(matrix.a, matrix.b) || 1, 4096 / Math.max(w + 2 * pad, h + 2 * pad));
+  const layer = document.createElement('canvas');
+  layer.width = Math.ceil((w + 2 * pad) * scale);
+  layer.height = Math.ceil((h + 2 * pad) * scale);
+  const lctx = layer.getContext('2d');
+  lctx.scale(scale, scale);
+  lctx.translate(pad, pad);
+  paint(lctx, { ...style, phase: 'effects' });
+  lctx.globalCompositeOperation = 'destination-out';
+  paint(lctx, { ...style, phase: 'fill' });
+  lctx.globalCompositeOperation = 'source-over';
+  lctx.globalAlpha = style.opacity;
+  paint(lctx, { ...style, phase: 'fill' });
+  target.drawImage(layer, -pad, -pad, w + 2 * pad, h + 2 * pad);
+}
+
 function drawBlockText(ctx, block, mode, rect) {
   const lang = langIndexForMode(mode);
   const vertical = isVerticalForMode(block, mode);
   const html = vertical ? '' : (block.html_text?.[lang] || '');
   const text = getBlockText(block, mode);
   if (!html && !text.trim()) return;
-  const style = resolveBlockStyle(block);
+  const style = resolveBlockStyle(block, lang);
   const w = Math.max(rect.width, 1);
   const h = Math.max(rect.height, 1);
-  const paint = (target) => {
-    if (vertical) drawVerticalText(target, text, style, w, h);
-    else if (html) drawRichText(target, html, style, w, h);
-    else drawPlainText(target, text, style, w, h);
+  const paint = (target, drawStyle = style) => {
+    if (vertical) drawVerticalText(target, text, drawStyle, w, h);
+    else if (html) drawRichText(target, html, drawStyle, w, h);
+    else drawPlainText(target, text, drawStyle, w, h);
+  };
+  const hollow = style.opacity < 1 && (style.outline > 0 || style.glow > 0);
+  const paintBlock = (target) => {
+    if (hollow) { paintHollow(target, w, h, style, paint); return; }
+    target.save();
+    target.globalAlpha *= style.opacity;
+    paint(target);
+    target.restore();
   };
   ctx.save();
   ctx.translate(rect.x, rect.y);
-  drawWarped(ctx, block, w, h, style, paint);
+  drawWarped(ctx, block, w, h, style, paintBlock);
   ctx.restore();
 }
 

@@ -1,4 +1,4 @@
-const state = { pages: [], currentPageIndex: 0, displayMode: 1, editMode: false, zoom: 1, selectedBlockIndex: null, selectedPageIndex: null, projectFolderName: 'Chưa mở', projectFileName: '', fileMap: new Map(), projectData: null, readingMode: 'webtoon', autoFitDone: false, lastTranslationMode: 2 };
+const state = { pages: [], currentPageIndex: 0, displayMode: 1, editMode: false, zoom: 1, selectedBlockIndex: null, selectedPageIndex: null, projectFolderName: 'Chưa mở', projectFileName: '', fileMap: new Map(), projectData: null, readingMode: 'webtoon', autoFitDone: false, lastTranslationMode: 2, layerUrls: {} };
 const pageContainer = document.getElementById('pageContainer');
 const statusBar = document.getElementById('statusBar');
 const openFolderBtn = document.getElementById('openFolderBtn');
@@ -12,6 +12,9 @@ const findResult = document.getElementById('findResult');
 const mangaNav = document.getElementById('mangaNav');
 const mangaPageLabel = document.getElementById('mangaPageLabel');
 const toolbar = document.getElementById('toolbar');
+const libraryEl = document.getElementById('library');
+const libraryGrid = document.getElementById('libraryGrid');
+const libraryMessage = document.getElementById('libraryMessage');
 const loadedFontFamilies = new Set();
 
 function resolveFontStack(fontFamily) {
@@ -30,6 +33,17 @@ function collectRequestedFontFamilies() {
     });
   });
   return [...names];
+}
+// The HL fonts ship in fonts.css and stay unfetched until a page uses one (by block font or inside rich text).
+function loadBuiltinFonts() {
+  const wanted = new Set(collectRequestedFontFamilies().map(normalizeFontKey));
+  const rich = normalizeFontKey(state.pages.map((page) => page.blocks.map((block) => JSON.stringify(block.html_text || '')).join('')).join(''));
+  const pending = [];
+  document.fonts.forEach((face) => {
+    const key = normalizeFontKey(face.family);
+    if (face.status === 'unloaded' && key && (wanted.has(key) || rich.includes(key))) pending.push(face.load());
+  });
+  if (pending.length) Promise.all(pending).then(redrawPages).catch((error) => console.warn('Không thể nạp font tích hợp:', error));
 }
 function readEmbeddedFontMetadata(buffer) {
   const metadata = { families: new Set(), subfamilies: new Set() };
@@ -118,6 +132,29 @@ const pageCanvases = [];
 const pageCards = [];
 let renderTimer = null;
 const renderedPages = new Set();
+// Canvas bitmaps are the biggest memory cost; keeping every page alive can kill the WebView renderer.
+const PIXEL_BUDGET = 32e6;
+const MAX_PAGE_PIXELS = 16e6;
+const PRELOAD_RADIUS = 8;
+
+function livePixels() {
+  let total = 0;
+  renderedPages.forEach((index) => { const canvas = pageCanvases[index]; if (canvas) total += canvas.width * canvas.height; });
+  return total;
+}
+
+// Drops the bitmaps farthest from the current page until under budget; the CSS size stays so layout doesn't move.
+function enforceMemoryBudget() {
+  const current = state.currentPageIndex;
+  let total = livePixels();
+  const farthestFirst = [...renderedPages].sort((a, b) => Math.abs(b - current) - Math.abs(a - current));
+  for (const index of farthestFirst) {
+    if (total <= PIXEL_BUDGET || Math.abs(index - current) <= 1) break;
+    const canvas = pageCanvases[index];
+    if (canvas) { total -= canvas.width * canvas.height; canvas.width = 0; canvas.height = 0; }
+    renderedPages.delete(index);
+  }
+}
 
 function queuePageRender(index) {
   if (index < 0 || index >= state.pages.length || renderedPages.has(index) || !state.pages[index].imageUrl) return;
@@ -132,11 +169,12 @@ function renderNearbyPages() {
 // Draws one ready page per tick, nearest to the current page first, so decoding never floods the UI thread.
 function renderNextPending() {
   renderTimer = null;
+  if (livePixels() >= PIXEL_BUDGET * 0.9) return;
   let best = -1;
   let bestDistance = Infinity;
   state.pages.forEach((page, index) => {
     const distance = Math.abs(index - state.currentPageIndex);
-    if (page.imageUrl && !renderedPages.has(index) && distance < bestDistance) { best = index; bestDistance = distance; }
+    if (page.imageUrl && !renderedPages.has(index) && distance < bestDistance && distance <= PRELOAD_RADIUS) { best = index; bestDistance = distance; }
   });
   if (best < 0) return;
   queuePageRender(best);
@@ -147,10 +185,10 @@ function schedulePendingRender() {
   if (!renderTimer) renderTimer = setTimeout(renderNextPending, 150);
 }
 
-function setStatus(message) { statusBar.textContent = message; }
+function setStatus(message) { statusBar.textContent = message; libraryMessage.textContent = message; }
 function parseNumber(value, fallback = 0) { const number = Number(value); return Number.isFinite(number) ? number : fallback; }
 function normalizeRect(rectLike = {}) { if (Array.isArray(rectLike)) { const [x, y, width, height] = rectLike; return { x: parseNumber(x), y: parseNumber(y), width: parseNumber(width), height: parseNumber(height) }; } return { x: parseNumber(rectLike.x ?? rectLike.left ?? 0), y: parseNumber(rectLike.y ?? rectLike.top ?? 0), width: parseNumber(rectLike.width ?? rectLike.w ?? 0), height: parseNumber(rectLike.height ?? rectLike.h ?? 0) }; }
-function ensurePageObjects(rawPages) { return rawPages.map((page, index) => { const imageFileName = page.filename || page.image || page.image_path || `page_${index + 1}.png`; const pageName = String(imageFileName).split(/[\\/]/).pop() || `page_${index + 1}`; const blocks = Array.isArray(page.blocks) ? page.blocks : []; return { id: page.id || `${index}-${pageName}`, filename: pageName, fullPath: page.filename || page.image || page.image_path || pageName, image_size: Array.isArray(page.image_size) ? page.image_size : [0, 0], blocks, imageUrl: '', imageFile: null, naturalWidth: 0, naturalHeight: 0 }; }); }
+function ensurePageObjects(rawPages) { return rawPages.map((page, index) => { const imageFileName = page.filename || page.image || page.image_path || `page_${index + 1}.png`; const pageName = String(imageFileName).split(/[\\/]/).pop() || `page_${index + 1}`; const blocks = Array.isArray(page.blocks) ? page.blocks : []; return { id: page.id || `${index}-${pageName}`, filename: pageName, fullPath: page.filename || page.image || page.image_path || pageName, image_size: Array.isArray(page.image_size) ? page.image_size : [0, 0], blocks, cleanLayer: String(page.clean_layer || ''), imageUrl: '', imageFile: null, naturalWidth: 0, naturalHeight: 0 }; }); }
 function isVerticalForMode(block, mode) {
   // mode 1 = original text (lang 0), mode 2 = translation 1 (lang 1), mode 3 = translation 2 (lang 2)
   const langIdx = mode === 2 ? 1 : mode === 3 ? 2 : 0;
@@ -208,10 +246,36 @@ function drawBlockBackground(ctx, block, x, y, w, h) {
   }
   ctx.restore();
 }
-function drawPageCanvas(page, canvas, index) {
-  const ctx = canvas.getContext('2d');
+// Only pages near the one being read stay decoded: far pages are repainted last and must not push the current one out.
+const decodedImages = new Map();
+// Flipping fast would otherwise start a decode per flip for the same page; share one and drop failures.
+const pendingImages = new Map();
+function withPageImage(page, index, callback) {
+  const cached = decodedImages.get(index);
+  if (cached && cached.sourceUrl === page.imageUrl) { callback(cached); return; }
+  const pending = pendingImages.get(index);
+  if (pending && pending.url === page.imageUrl) { pending.callbacks.push(callback); return; }
+  const entry = { url: page.imageUrl, callbacks: [callback] };
+  pendingImages.set(index, entry);
   const img = new Image();
   img.onload = () => {
+    if (pendingImages.get(index) === entry) pendingImages.delete(index);
+    img.sourceUrl = entry.url;
+    if (Math.abs(index - state.currentPageIndex) <= 2) decodedImages.set(index, img);
+    decodedImages.forEach((_, key) => { if (Math.abs(key - state.currentPageIndex) > 2) decodedImages.delete(key); });
+    entry.callbacks.forEach((paintCallback) => paintCallback(img));
+  };
+  img.onerror = () => {
+    if (pendingImages.get(index) === entry) pendingImages.delete(index);
+    renderedPages.delete(index);
+  };
+  img.src = entry.url;
+}
+function drawPageCanvas(page, canvas, index) {
+  const ctx = canvas.getContext('2d');
+  const paint = (img) => {
+    // The reader may have flipped far away while this page was decoding; don't spend memory on it.
+    if (Math.abs(index - state.currentPageIndex) > PRELOAD_RADIUS) { renderedPages.delete(index); return; }
     const naturalWidth = img.naturalWidth || page.image_size?.[0] || 1200;
     const naturalHeight = img.naturalHeight || page.image_size?.[1] || 1600;
     page.naturalWidth = naturalWidth;
@@ -225,33 +289,54 @@ function drawPageCanvas(page, canvas, index) {
     }
 
     // Render backing store at zoom*devicePixelRatio so text/lines stay crisp when zoomed, instead of upscaling a fixed-resolution bitmap.
-    const dpr = window.devicePixelRatio || 1;
+    // Pages above the current one change height once decoded; compensate so the page being read doesn't drift.
+    const anchor = index < state.currentPageIndex ? pageCards[state.currentPageIndex] : null;
+    const anchorTop = anchor?.getBoundingClientRect().top ?? 0;
     const cssWidth = naturalWidth * state.zoom;
     const cssHeight = naturalHeight * state.zoom;
-    canvas.width = Math.round(cssWidth * dpr);
-    canvas.height = Math.round(cssHeight * dpr);
+    // A page zoomed far in would need a huge bitmap; cap its resolution and let CSS upscale it.
+    const scale = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_PAGE_PIXELS / Math.max(cssWidth * cssHeight, 1)));
+    const targetWidth = Math.max(1, Math.round(cssWidth * scale));
+    const targetHeight = Math.max(1, Math.round(cssHeight * scale));
+    // Assigning width/height reallocates the bitmap, so only do it when the size really changed.
+    if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+      canvas.width = targetWidth;
+      canvas.height = targetHeight;
+    }
     canvas.style.width = `${cssWidth}px`;
     canvas.style.height = `${cssHeight}px`;
-    ctx.setTransform(dpr * state.zoom, 0, 0, dpr * state.zoom, 0, 0);
-
-    ctx.clearRect(0, 0, naturalWidth, naturalHeight);
-    ctx.drawImage(img, 0, 0, naturalWidth, naturalHeight);
-    if (state.displayMode !== 0) {
-      page.blocks.forEach((block) => fillBlockMask(ctx, block));
-      page.blocks.forEach((block, blockIndex) => {
-        drawBlockLayer(ctx, block, state.displayMode, state.selectedPageIndex === index && state.selectedBlockIndex === blockIndex);
-      });
-    }
+    if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - anchorTop);
+    // The inpaint layer decodes asynchronously; the page is only cleared once it is ready, so the page never flashes without it.
+    const compose = (layerImage) => {
+      ctx.setTransform(targetWidth / naturalWidth, 0, 0, targetHeight / naturalHeight, 0, 0);
+      ctx.clearRect(0, 0, naturalWidth, naturalHeight);
+      ctx.drawImage(img, 0, 0, naturalWidth, naturalHeight);
+      if (state.displayMode !== 0) {
+        drawLayer(ctx, layerImage, naturalWidth, naturalHeight);
+        page.blocks.forEach((block) => fillBlockMask(ctx, block));
+        page.blocks.forEach((block, blockIndex) => {
+          drawBlockLayer(ctx, block, state.displayMode, state.selectedPageIndex === index && state.selectedBlockIndex === blockIndex);
+        });
+      }
+      enforceMemoryBudget();
+    };
+    const layerUrl = state.displayMode !== 0 ? layerUrlForPage(page, state.layerUrls) : '';
+    if (layerUrl) loadLayerImage(layerUrl, compose); else compose(null);
   };
-  if (page.imageUrl) img.src = page.imageUrl; else { const placeholder = document.createElement('canvas'); placeholder.width = 900; placeholder.height = 1200; const pctx = placeholder.getContext('2d'); pctx.fillStyle = '#111827'; pctx.fillRect(0, 0, placeholder.width, placeholder.height); pctx.fillStyle = '#e5edf7'; pctx.font = '28px sans-serif'; pctx.fillText('No image: ' + page.filename, 40, 80); canvas.width = placeholder.width; canvas.height = placeholder.height; ctx.drawImage(placeholder, 0, 0); }
+  if (page.imageUrl) withPageImage(page, index, paint); else { const placeholder = document.createElement('canvas'); placeholder.width = 900; placeholder.height = 1200; const pctx = placeholder.getContext('2d'); pctx.fillStyle = '#111827'; pctx.fillRect(0, 0, placeholder.width, placeholder.height); pctx.fillStyle = '#e5edf7'; pctx.font = '28px sans-serif'; pctx.fillText('No image: ' + page.filename, 40, 80); canvas.width = placeholder.width; canvas.height = placeholder.height; ctx.drawImage(placeholder, 0, 0); }
 }
 function renderPages() {
   clearTimeout(renderTimer);
   renderTimer = null;
   renderedPages.clear();
+  decodedImages.clear();
+  pendingImages.clear();
+  // Initial layout shifts must not be mistaken for the reader scrolling to another page.
+  state.scrollLockUntil = Date.now() + 1500;
   pageContainer.innerHTML = '';
   pageCanvases.length = 0;
   pageCards.length = 0;
+  loadBuiltinFonts();
   if (!state.pages.length) { pageContainer.innerHTML = '<div class="page-card"><div class="page-header"><strong>Chưa có dữ liệu</strong></div></div>'; return; }
   state.pages.forEach((page, index) => {
     const card = document.createElement('div');
@@ -271,19 +356,47 @@ function renderPages() {
   schedulePendingRender();
   if (state.readingMode === 'webtoon') requestAnimationFrame(() => pageCards[state.currentPageIndex]?.scrollIntoView());
 }
+function redrawPage(index) {
+  const canvas = pageCanvases[index];
+  if (canvas && state.pages[index] && renderedPages.has(index)) drawPageCanvas(state.pages[index], canvas, index);
+}
+let redrawGeneration = 0;
+// Repaints the page being read immediately, then the rest nearest-first one per tick, so the visible page never waits.
 function redrawPages() {
+  const generation = ++redrawGeneration;
+  // Keep every card at its final size right away so layout doesn't shift while bitmaps repaint later.
+  const anchor = pageCards[state.currentPageIndex];
+  const anchorTop = anchor?.getBoundingClientRect().top ?? 0;
   state.pages.forEach((page, index) => {
     const canvas = pageCanvases[index];
-    if (canvas && renderedPages.has(index)) drawPageCanvas(page, canvas, index);
+    if (!canvas) return;
+    canvas.style.width = `${(page.naturalWidth || page.image_size?.[0] || 900) * state.zoom}px`;
+    canvas.style.height = `${(page.naturalHeight || page.image_size?.[1] || 1200) * state.zoom}px`;
   });
+  if (anchor) window.scrollBy(0, anchor.getBoundingClientRect().top - anchorTop);
+  const current = state.currentPageIndex;
+  // Ties go to the later page: while reading downward that is the one coming into view.
+  const order = [...renderedPages].sort((a, b) => Math.abs(a - current) - Math.abs(b - current) || b - a);
+  const next = () => {
+    if (generation !== redrawGeneration || !order.length) return;
+    redrawPage(order.shift());
+    if (order.length) setTimeout(next, 0);
+  };
+  next();
 }
 function updateActivePageClasses() {
   pageCards.forEach((card, i) => card.classList.toggle('selected', i === state.currentPageIndex));
   mangaPageLabel.textContent = state.pages.length ? `${state.currentPageIndex + 1} / ${state.pages.length}` : '0 / 0';
 }
+function isPagedMode() { return state.readingMode === 'comic' || state.readingMode === 'manga'; }
 function applyLayoutClasses() {
-  pageContainer.classList.toggle('reading-manga', state.readingMode === 'manga');
-  mangaNav.classList.toggle('visible', state.readingMode === 'manga');
+  pageContainer.classList.toggle('reading-manga', isPagedMode());
+  mangaNav.classList.toggle('visible', isPagedMode());
+  // Manga reads right to left, so the next page sits on the left and the arrows flip with it.
+  const rtl = state.readingMode === 'manga';
+  mangaNav.classList.toggle('rtl', rtl);
+  document.getElementById('prevPageBtn').textContent = rtl ? 'Trang trước ›' : '‹ Trang trước';
+  document.getElementById('nextPageBtn').textContent = rtl ? '‹ Trang sau' : 'Trang sau ›';
   updateActivePageClasses();
 }
 function goToPage(delta) {
@@ -292,6 +405,8 @@ function goToPage(delta) {
   state.selectedPageIndex = state.currentPageIndex;
   updateActivePageClasses();
   renderNearbyPages();
+  schedulePendingRender();
+  if (isPagedMode()) window.scrollTo(0, 0);
   saveReadingPosition();
 }
 function findBlockAtPosition(page, x, y) {
@@ -317,12 +432,11 @@ function attachCanvasGestureHandlers() {
   }
   function toggleOriginalTranslation() {
     if (state.displayMode === 0) {
-      state.displayMode = state.lastTranslationMode || 2;
+      applyDisplayMode(state.lastTranslationMode || 2);
     } else {
       state.lastTranslationMode = state.displayMode;
-      state.displayMode = 0;
+      applyDisplayMode(0);
     }
-    document.querySelectorAll('.mode-btn').forEach((btn) => btn.classList.toggle('active', Number(btn.dataset.mode) === state.displayMode));
     redrawPages();
   }
   function handleTap(clientX, clientY) {
@@ -379,10 +493,15 @@ function attachCanvasGestureHandlers() {
     longPressTimer = setTimeout(() => {
       if (blockIndexAtStart === null || !state.editMode) return;
       longPressTriggered = true;
+      const previousPage = state.selectedPageIndex;
       state.selectedPageIndex = index; state.currentPageIndex = index; state.selectedBlockIndex = blockIndexAtStart;
       updateActivePageClasses();
-      redrawPages();
       openEditDialog(page, blockIndexAtStart);
+      // Only the pages whose selection outline changed need repainting.
+      requestAnimationFrame(() => {
+        redrawPage(index);
+        if (previousPage !== null && previousPage !== index) redrawPage(previousPage);
+      });
     }, 500);
   });
 
@@ -421,16 +540,16 @@ function attachCanvasGestureHandlers() {
     const dy = event.clientY - context.startClientY;
     const moved = Math.hypot(dx, dy);
 
-    if (state.readingMode === 'manga') {
-      if (moved > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) {
-        goToPage(dx < 0 ? 1 : -1);
-        return;
-      }
+    if (isPagedMode()) {
+      // Touch swipes are read from touch events instead: a native pan would cancel the pointer before it ends.
+      if (moved > 40 && Math.abs(dx) > Math.abs(dy) * 1.5 && event.pointerType !== 'touch') { swipeFlip(dx); return; }
       if (moved <= 8) {
-        const rect = canvas.getBoundingClientRect();
-        const tapX = event.clientX - rect.left;
-        if (tapX < rect.width * 0.25) { goToPage(-1); return; }
-        if (tapX > rect.width * 0.75) { goToPage(1); return; }
+        const edge = event.clientX / window.innerWidth;
+        // Comic reads left to right (right edge = next); manga reads right to left (left edge = next).
+        const nextEdge = state.readingMode === 'manga' ? edge < 0.25 : edge > 0.75;
+        const prevEdge = state.readingMode === 'manga' ? edge > 0.75 : edge < 0.25;
+        if (nextEdge) { goToPage(1); return; }
+        if (prevEdge) { goToPage(-1); return; }
       } else {
         return;
       }
@@ -447,53 +566,85 @@ function attachCanvasGestureHandlers() {
   pageContainer.addEventListener('pointercancel', finishPointer);
 }
 function buildFileMap(files) { const map = new Map(); for (const file of files) map.set(String(file.name).toLowerCase(), file); return map; }
-function saveReadingPosition() {
-  if (!state.projectKey) return;
-  localStorage.setItem('mangaReader.position', JSON.stringify({ key: state.projectKey, index: state.currentPageIndex, mode: state.readingMode }));
-  if (window.AndroidBridge?.setReadingPosition) window.AndroidBridge.setReadingPosition(state.currentPageIndex);
+function readPositions() {
+  try { return JSON.parse(localStorage.getItem('mangaReader.positions')) || {}; } catch (error) { return {}; }
 }
-function restoreReadingPosition(key, count) {
-  try {
-    const saved = JSON.parse(localStorage.getItem('mangaReader.position'));
-    if (saved?.key === key && Number.isInteger(saved.index)) {
-      state.currentPageIndex = Math.max(0, Math.min(count - 1, saved.index));
-      state.readingMode = saved.mode === 'manga' ? 'manga' : 'webtoon';
-      document.querySelectorAll('.layout-btn[data-reading-mode]').forEach((button) => button.classList.toggle('active', button.dataset.readingMode === state.readingMode));
-      return;
-    }
-  } catch (error) { console.warn('Không thể khôi phục trang đọc:', error); }
-  state.currentPageIndex = 0;
+// Flipping pages quickly would call into the native bridge on every flip; send only the settled page.
+let positionTimer = null;
+function flushReadingPosition() {
+  clearTimeout(positionTimer);
+  positionTimer = null;
+  if (!state.projectKey) return;
+  const positions = readPositions();
+  positions[state.projectKey] = { index: state.currentPageIndex, mode: state.readingMode, v: 2 };
+  localStorage.setItem('mangaReader.positions', JSON.stringify(positions));
+  if (state.native && window.AndroidBridge?.setReadingPosition) window.AndroidBridge.setReadingPosition(state.currentPageIndex);
+}
+function saveReadingPosition() {
+  clearTimeout(positionTimer);
+  positionTimer = setTimeout(flushReadingPosition, 250);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) flushReadingPosition(); });
+window.addEventListener('pagehide', flushReadingPosition);
+// The native library is the source of truth for the page; the reading mode is remembered per comic here.
+function restoreReadingPosition(key, count, preferredIndex) {
+  const saved = readPositions()[key];
+  const index = Number.isInteger(preferredIndex) ? preferredIndex : saved?.index;
+  state.currentPageIndex = Number.isInteger(index) ? Math.max(0, Math.min(count - 1, index)) : 0;
+  // Before comic/manga existed, "manga" meant page-by-page left to right, which is what comic is now.
+  const savedMode = saved?.v === 2 || saved?.mode !== 'manga' ? saved?.mode : 'comic';
+  state.readingMode = ['comic', 'manga'].includes(savedMode) ? savedMode : 'webtoon';
+  document.querySelectorAll('.layout-btn[data-reading-mode]').forEach((button) => button.classList.toggle('active', button.dataset.readingMode === state.readingMode));
+}
+// One page per image in archive order; JSON pages attach by basename, or by order when none match (desktop rule).
+function buildPagesFromImages(jsonPages, files) {
+  const byName = new Map();
+  jsonPages.forEach((page) => {
+    byName.set(page.fullPath.toLowerCase(), page);
+    if (!byName.has(pathBase(page.fullPath))) byName.set(pathBase(page.fullPath), page);
+  });
+  const used = new Set();
+  const matches = files.map((file) => {
+    const page = byName.get(file.name.toLowerCase()) || byName.get(pathBase(file.name));
+    if (!page || used.has(page)) return undefined;
+    used.add(page);
+    return page;
+  });
+  if (jsonPages.length && !used.size) jsonPages.forEach((page, index) => { if (files[index]) matches[index] = page; });
+  return files.map((file, index) => {
+    const page = matches[index] || ensurePageObjects([{ filename: file.name, blocks: [] }])[0];
+    page.imageName = file.name;
+    page.imageUrl = file.imageUrl;
+    return page;
+  });
 }
 function onNativeProject(payload) {
   try {
     const project = JSON.parse(payload);
-    const files = project.files.map((file) => ({ name: file.name, imageUrl: file.url || '' }));
-    const fileMap = buildFileMap(files);
+    const files = project.files.map((file) => ({ name: file.name, imageUrl: file.url || '' })).filter((file) => IMAGE_PATTERN.test(file.name));
     const projectData = project.json ? JSON.parse(project.json) : null;
-    const pages = inferProjectPages(projectData, fileMap);
+    const pages = buildPagesFromImages(inferProjectPages(projectData, buildFileMap(files), project.jsonName), files);
     if (!pages.length) { setStatus('Không tìm thấy ảnh trong truyện.'); return; }
-    files.forEach((file) => { const basename = file.name.split('/').pop().toLowerCase(); if (!fileMap.has(basename)) fileMap.set(basename, file); });
     state.projectKey = project.key;
     state.projectFolderName = project.name;
     state.projectFileName = project.jsonName || `${project.name.replace(/\.(cbz|cbr|zip|rar)$/i, '')}.json`;
     state.projectData = projectData || { pages: pages.map((page) => ({ filename: page.filename, blocks: page.blocks })) };
-    state.pages = pages.map((page) => {
-      const file = fileMap.get(page.fullPath.toLowerCase()) || fileMap.get(page.filename.toLowerCase());
-      page.imageUrl = file?.imageUrl || '';
-      return page;
-    });
-    restoreReadingPosition(project.key, pages.length);
-    if (Number.isInteger(project.savedIndex) && state.currentPageIndex === 0) state.currentPageIndex = Math.max(0, Math.min(pages.length - 1, project.savedIndex));
+    state.pages = pages;
+    state.layerUrls = {};
+    forgetLayerImages();
+    restoreReadingPosition(project.key, pages.length, project.savedIndex);
+    state.native = true;
     state.selectedPageIndex = state.currentPageIndex;
     state.selectedBlockIndex = null;
     state.autoFitDone = false;
+    hideLibrary();
     renderPages();
     setStatus(project.json ? `Đã mở ${project.name} với ${pages.length} trang.` : `Đã mở ${project.name} (${pages.length} trang), không có JSON. Bấm "Tải JSON" để chọn bản dịch.`);
   } catch (error) { console.error(error); setStatus('Không thể đọc dữ liệu truyện hoặc JSON.'); }
 }
 function onNativeImage(name, url) {
   state.pages.forEach((page, index) => {
-    if (page.fullPath.toLowerCase() !== name.toLowerCase() && !(page.fullPath === page.filename && page.filename.toLowerCase() === name.split('/').pop().toLowerCase())) return;
+    if ((page.imageName || '').toLowerCase() !== name.toLowerCase()) return;
     page.imageUrl = url;
     if (Math.abs(index - state.currentPageIndex) <= 1) queuePageRender(index); else schedulePendingRender();
   });
@@ -503,31 +654,85 @@ window.onNativeImage = onNativeImage;
 window.onNativeError = (message) => setStatus(message);
 window.onNativeJson = (name, text) => {
   try {
-    const baseName = (value) => String(value).split(/[\\/]/).pop().toLowerCase();
     const data = JSON.parse(text);
-    const incoming = new Map(inferProjectPages(data, new Map()).map((page) => [baseName(page.filename), page]));
+    const imageKey = (page) => pathBase(page.imageName || page.filename);
+    const existing = new Map(state.pages.map((page) => [imageKey(page), { name: page.imageName || page.filename }]));
+    const incoming = inferProjectPages(data, existing, name);
+    const byName = new Map(incoming.map((page) => [pathBase(page.fullPath), page]));
+    let sources = state.pages.map((page) => byName.get(imageKey(page)));
+    if (incoming.length && !sources.some(Boolean)) sources = state.pages.map((_, index) => incoming[index]);
     let matched = 0;
-    state.pages.forEach((page) => {
-      const source = incoming.get(baseName(page.filename));
-      if (!source) return;
-      page.blocks = source.blocks;
-      page.image_size = source.image_size;
-      matched++;
+    state.pages.forEach((page, index) => {
+      const source = sources[index];
+      // Pages the new JSON doesn't mention end up empty, matching what Save will write.
+      page.blocks = source ? source.blocks : [];
+      page.cleanLayer = source ? source.cleanLayer : '';
+      if (source) { page.image_size = source.image_size; matched++; }
     });
     if (!matched) { setStatus(`${name} không khớp với trang nào trong truyện.`); return; }
     state.projectData = data;
     state.projectFileName = name;
+    state.layerUrls = {};
+    forgetLayerImages();
     redrawPages();
     setStatus(`Đã tải ${name}: khớp ${matched}/${state.pages.length} trang.`);
   } catch (error) { console.error(error); setStatus('File JSON không hợp lệ.'); }
+};
+// Sent by the app after onNativeJson when the project is a .mgt: {"inpaint/page.webp": "content-url", ...}.
+window.onNativeLayers = (payload) => {
+  try {
+    state.layerUrls = JSON.parse(payload) || {};
+    forgetLayerImages();
+    const used = state.pages.filter((page) => layerUrlForPage(page, state.layerUrls)).length;
+    redrawPages();
+    setStatus(used ? `Đã nạp lớp inpaint cho ${used} trang.` : 'File .mgt không có lớp inpaint khớp với các trang đang mở.');
+  } catch (error) { console.error(error); setStatus('Không đọc được lớp inpaint.'); }
 };
 window.onNativeFont = (name, base64) => {
   const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
   loadCustomFontsFromFiles([new File([bytes], name)]);
 };
-function attachImageDataToPages(files, pages) { const fileMap = buildFileMap(files); return pages.map((page) => { const candidate = fileMap.get(page.filename.toLowerCase()) || fileMap.get(page.fullPath.toLowerCase()); if (!candidate) return page; const url = URL.createObjectURL(candidate); page.imageFile = candidate; page.imageUrl = url; return page; }); }
-function inferProjectPages(projectData, fileMap) { if (Array.isArray(projectData)) return ensurePageObjects(projectData); if (projectData && Array.isArray(projectData.pages)) return ensurePageObjects(projectData.pages); if (projectData && Array.isArray(projectData.blocks) && projectData.filename) return ensurePageObjects([projectData]); if (projectData && typeof projectData === 'object') { const candidates = []; Object.keys(projectData).forEach((key) => { const value = projectData[key]; if (value && Array.isArray(value) && value.some((item) => item && item.blocks)) candidates.push(...value); }); if (candidates.length) return ensurePageObjects(candidates); }
- const files = Array.from(fileMap.values()).filter((file) => /\.(png|jpg|jpeg|webp|bmp)$/i.test(file.name)).sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((file) => ({ filename: file.name, image: file.name })); return ensurePageObjects(files);
+const IMAGE_PATTERN = /\.(png|jpg|jpeg|webp|bmp)$/i;
+const pathBase = (value) => String(value).split(/[\\/]/).pop().toLowerCase();
+const naturalCompare = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+function attachImageDataToPages(files, pages) {
+  const fileMap = buildFileMap(files);
+  let matches = pages.map((page) => fileMap.get(page.filename.toLowerCase()) || fileMap.get(page.fullPath.toLowerCase()));
+  if (pages.length && !matches.some(Boolean)) {
+    // Desktop falls back to page order when no filename matches.
+    const images = files.filter((file) => IMAGE_PATTERN.test(file.name)).sort((a, b) => naturalCompare(a.name, b.name));
+    matches = pages.map((_, index) => images[index]);
+  }
+  return pages.map((page, index) => {
+    const file = matches[index];
+    if (!file) return page;
+    page.imageFile = file;
+    page.imageUrl = URL.createObjectURL(file);
+    return page;
+  });
+}
+// A single-page project is named after its image: book.json belongs to book.<ext>.
+function pageNameForSinglePage(jsonName, fileMap) {
+  const stem = pathBase(String(jsonName || '').replace(/\.json$/i, ''));
+  const images = Array.from(fileMap.values()).map((file) => file.name).filter((name) => IMAGE_PATTERN.test(name)).sort(naturalCompare);
+  return images.find((name) => pathBase(name).replace(/\.[^.]+$/, '') === stem) || images[0] || `${stem || 'page'}.jpg`;
+}
+// Boundary normalizer: every supported JSON form becomes pages of { filename, image_size, blocks }.
+function inferProjectPages(projectData, fileMap, jsonName = '') {
+  const isBlock = (item) => item && typeof item === 'object' && !Array.isArray(item.blocks) && ('rect' in item || 'bounds' in item || 'text' in item);
+  if (Array.isArray(projectData)) {
+    if (projectData.some((item) => item && Array.isArray(item.blocks))) return ensurePageObjects(projectData);
+    // A root array of block objects is one page, as the desktop loads it.
+    if (projectData.length && projectData.every(isBlock)) return ensurePageObjects([{ filename: pageNameForSinglePage(jsonName, fileMap), blocks: projectData }]);
+  } else if (projectData && typeof projectData === 'object') {
+    if (Array.isArray(projectData.pages)) return ensurePageObjects(projectData.pages);
+    if (Array.isArray(projectData.blocks)) return ensurePageObjects([{ filename: projectData.filename || pageNameForSinglePage(jsonName, fileMap), image_size: projectData.image_size, blocks: projectData.blocks }]);
+    const candidates = [];
+    Object.keys(projectData).forEach((key) => { const value = projectData[key]; if (value && Array.isArray(value) && value.some((item) => item && item.blocks)) candidates.push(...value); });
+    if (candidates.length) return ensurePageObjects(candidates);
+  }
+  const files = Array.from(fileMap.values()).filter((file) => IMAGE_PATTERN.test(file.name)).sort((a, b) => naturalCompare(a.name, b.name)).map((file) => ({ filename: file.name, image: file.name }));
+  return ensurePageObjects(files);
 }
 function readProjectAsJson(file) { return file.text().then((text) => JSON.parse(text)); }
 let pendingFolderFiles = null;
@@ -546,32 +751,41 @@ function openProjectFromFiles(files) {
   openFolderFiles(files);
 }
 function openFolderFiles(files) {
-  const jsonFiles = [...files].filter((file) => file.name.toLowerCase().endsWith('.json'));
-  if (!jsonFiles.length) { setStatus('Không tìm thấy file JSON trong thư mục.'); return; }
-  const projectFile = jsonFiles[0]; const projectFolder = projectFile.webkitRelativePath ? projectFile.webkitRelativePath.split('/').slice(0, -1).join('/') : projectFile.name; state.projectFolderName = projectFolder || 'Thư mục đã chọn'; state.projectFileName = projectFile.name;
-  readProjectAsJson(projectFile).then((projectData) => {
-    const inferredPages = inferProjectPages(projectData, files);
+  // A .mgt in the folder wins; its text and layers come from the app, which unzips it. Plain JSON is the fallback.
+  const all = [...files];
+  const mgtFile = window.AndroidBridge?.loadFolderMgt ? all.find((file) => file.name.toLowerCase().endsWith('.mgt')) : null;
+  const projectFile = mgtFile || all.find((file) => file.name.toLowerCase().endsWith('.json'));
+  if (!projectFile) { setStatus('Không tìm thấy file .mgt hoặc JSON trong thư mục.'); return; }
+  const projectFolder = projectFile.webkitRelativePath ? projectFile.webkitRelativePath.split('/').slice(0, -1).join('/') : projectFile.name; state.projectFolderName = projectFolder || 'Thư mục đã chọn'; state.projectFileName = projectFile.name;
+  (mgtFile ? Promise.resolve(null) : readProjectAsJson(projectFile)).then((projectData) => {
+    const inferredPages = inferProjectPages(projectData, files, projectFile.name);
     state.pages = attachImageDataToPages(files, inferredPages);
+    state.layerUrls = {};
+    forgetLayerImages();
     state.projectKey = projectFolder || projectFile.name;
-    state.projectData = projectData;
+    state.native = false;
+    state.projectData = projectData || { pages: state.pages.map((page) => ({ filename: page.filename, blocks: page.blocks })) };
     restoreReadingPosition(state.projectKey, state.pages.length); state.selectedPageIndex = state.currentPageIndex; state.selectedBlockIndex = null;
     state.autoFitDone = false;
     loadCustomFontsFromFiles(files);
+    hideLibrary();
     setStatus(`Đã mở ${state.projectFolderName} với ${state.pages.length} trang.`); renderPages();
-  }).catch((error) => { console.error(error); setStatus('Lỗi khi đọc file JSON.'); });
+    if (mgtFile && !window.AndroidBridge.loadFolderMgt()) setStatus(`Không đọc được ${mgtFile.name}.`);
+  }).catch((error) => { console.error(error); setStatus('Lỗi khi đọc file dự án.'); });
 }
 function openEditDialog(page, blockIndex) {
   const block = page.blocks[blockIndex];
   if (!block) return;
-  const style = resolveBlockStyle(block);
   const lang = langIndexForMode(state.displayMode);
+  const style = resolveBlockStyle(block, lang);
   const set = (id, value) => { document.getElementById(id).value = value; };
   const check = (id, value) => { document.getElementById(id).checked = Boolean(value); };
   set('blockTextInput', block.text || '');
   set('blockTranslation1Input', getTranslation(block, 0));
   set('blockTranslation2Input', getTranslation(block, 1));
   set('blockFontInput', style.family);
-  set('blockSizeInput', String(Math.round(parseNumber(block.font_size, 12))));
+  set('blockSizeInput', String(Math.round(fontSizeForSlot(block, lang))));
+  document.getElementById('blockSizeLabel').textContent = `Cỡ chữ (${['gốc', 'dịch 1', 'dịch 2'][lang]})`;
   set('blockColorInput', style.color);
   set('blockOutlineInput', style.outlineColor);
   set('blockGlowInput', style.glowColor);
@@ -620,7 +834,7 @@ function saveCurrentBlockFromDialog(event) {
   const checked = (id) => document.getElementById(id).checked;
   writeSlotTexts(block, [value('blockTextInput'), value('blockTranslation1Input'), value('blockTranslation2Input')]);
   block.font_family = value('blockFontInput');
-  block.font_size = Math.round(Number(value('blockSizeInput')) || 12);
+  setFontSizeForSlot(block, Number(editModal.dataset.lang || 0), Number(value('blockSizeInput')));
   block.text_color = value('blockColorInput');
   block.outline_color = value('blockOutlineInput');
   block.glow_color = value('blockGlowInput');
@@ -637,7 +851,7 @@ function saveCurrentBlockFromDialog(event) {
   block.v_align = value('blockVAlignInput');
   setVerticalForSlot(block, Number(editModal.dataset.lang || 0), checked('blockVerticalInput'));
   closeEditDialog();
-  redrawPages();
+  requestAnimationFrame(() => redrawPage(pageIndex));
   setStatus(`Đã lưu khối ${blockIndex + 1} trên trang ${pageIndex + 1}.`);
 }
 function deleteCurrentBlock() {
@@ -649,7 +863,7 @@ function deleteCurrentBlock() {
   page.blocks.splice(blockIndex, 1);
   if (state.selectedPageIndex === pageIndex && state.selectedBlockIndex === blockIndex) state.selectedBlockIndex = null;
   closeEditDialog();
-  redrawPages();
+  requestAnimationFrame(() => redrawPage(pageIndex));
   setStatus(`Đã xoá khối trên trang ${pageIndex + 1}.`);
 }
 function replaceAcrossAllPages() {
@@ -676,8 +890,12 @@ function downloadProjectJson() {
   const filename = state.projectFileName || 'manga_project.json';
   // WebView has no download manager for blob URLs, so save through the native SAF bridge.
   if (window.AndroidBridge && typeof window.AndroidBridge.saveProject === 'function') {
-    const ok = window.AndroidBridge.saveProject(json, filename);
-    setStatus(ok ? `Đã lưu ${filename}.` : `Lưu thất bại: không ghi được ${filename}.`);
+    // The project is always a .mgt beside the archive; the archive itself is never written.
+    const mgtName = /\.mgt$/i.test(filename) ? filename : `${state.projectFolderName.replace(/\.(cbz|cbr|zip|rar|json)$/i, '') || 'manga_project'}.mgt`;
+    const target = window.AndroidBridge.saveProject(json, mgtName);
+    if (!target) { setStatus(`Lưu thất bại: không ghi được ${mgtName}.`); return; }
+    state.projectFileName = mgtName;
+    setStatus(target === 'folder' ? `Đã lưu ${mgtName} trong thư mục dự án.` : `Đã lưu vào ${mgtName} (giữ nguyên lớp inpaint).`);
     return;
   }
   const blob = new Blob([json], { type: 'application/json' });
@@ -689,28 +907,43 @@ function downloadProjectJson() {
   URL.revokeObjectURL(url);
   setStatus(`Đã xuất ${a.download}.`);
 }
+function setFontSizeForSlot(block, slot, value) {
+  const sizes = {};
+  for (let index = 0; index < 3; index++) sizes[String(index)] = Math.round(fontSizeForSlot(block, index));
+  sizes[String(slot)] = Math.max(1, Math.round(value) || 12);
+  block.font_sizes = sizes;
+  block.font_size = sizes['0'];
+  delete block.fontSize;
+}
 function adjustFontSizeForAllBlocks(delta) {
   if (!state.pages.length) { setStatus('Chưa có dự án để chỉnh cỡ chữ.'); return; }
+  if (state.displayMode === 0) { setStatus('Chuyển sang chế độ văn bản hoặc bản dịch để chỉnh cỡ chữ.'); return; }
+  const slot = langIndexForMode(state.displayMode);
   state.pages.forEach((page) => {
-    page.blocks.forEach((block) => {
-      const current = parseNumber(block.font_size ?? 12, 12);
-      block.font_size = Math.max(6, current + delta);
-    });
+    page.blocks.forEach((block) => setFontSizeForSlot(block, slot, fontSizeForSlot(block, slot) + delta));
   });
   redrawPages();
-  setStatus(`Đã ${delta > 0 ? 'tăng' : 'giảm'} cỡ chữ toàn bộ khối.`);
+  setStatus(`Đã ${delta > 0 ? 'tăng' : 'giảm'} cỡ chữ ${['văn bản gốc', 'bản dịch 1', 'bản dịch 2'][slot]} của toàn bộ khối.`);
 }
 function currentReferencePage() {
   return state.pages[state.currentPageIndex] || state.pages[0] || null;
 }
-function fitWidth() {
+function fitWidth(announce = true) {
   const page = currentReferencePage();
   const width = page && (page.naturalWidth || page.image_size?.[0]);
-  if (!width) { setStatus('Chưa có trang nào để canh vừa.'); return; }
+  if (!width) { if (announce) setStatus('Chưa có trang nào để canh vừa.'); return; }
+  // Remember how far into the current page the view is, so a rescale keeps the same spot on screen.
+  const card = pageCards[state.currentPageIndex];
+  const before = card?.getBoundingClientRect();
+  const fraction = before && before.height > 0 ? -before.top / before.height : 0;
   const containerWidth = pageContainer.clientWidth || window.innerWidth || width;
   state.zoom = Math.min(4, Math.max(0.2, Number((containerWidth / width).toFixed(2))));
   redrawPages();
-  setStatus('Đã canh vừa chiều ngang.');
+  if (card && state.readingMode === 'webtoon') {
+    const after = card.getBoundingClientRect();
+    window.scrollBy(0, after.top + fraction * after.height);
+  }
+  if (announce) setStatus('Đã canh vừa chiều ngang.');
 }
 function attachButtonEvents() {
   openFolderBtn.addEventListener('click', () => folderPicker.click());
@@ -735,7 +968,7 @@ function attachButtonEvents() {
     if (window.AndroidBridge?.pickJson) window.AndroidBridge.pickJson(); else setStatus('Không tìm thấy cầu nối AndroidBridge.');
   });
   saveBtn.addEventListener('click', () => downloadProjectJson());
-  document.querySelectorAll('.mode-btn').forEach((button) => { button.addEventListener('click', () => { state.displayMode = Number(button.dataset.mode); document.querySelectorAll('.mode-btn').forEach((btn) => btn.classList.toggle('active', btn === button)); redrawPages(); }); });
+  document.querySelectorAll('.mode-btn').forEach((button) => { button.addEventListener('click', () => { applyDisplayMode(Number(button.dataset.mode)); redrawPages(); }); });
   document.getElementById('editModeBtn').addEventListener('click', (event) => {
     state.editMode = !state.editMode;
     event.currentTarget.textContent = state.editMode ? 'Đang sửa' : 'Chỉnh sửa';
@@ -754,15 +987,27 @@ function attachButtonEvents() {
   editForm.addEventListener('submit', saveCurrentBlockFromDialog);
   folderPicker.addEventListener('change', (event) => { const files = event.target.files ? [...event.target.files] : []; if (!files.length) return; openProjectFromFiles(files); });
   window.addEventListener('scroll', () => {
-    if (state.readingMode !== 'webtoon' || !state.pages.length) return;
+    if (state.readingMode !== 'webtoon' || !state.pages.length || Date.now() < state.scrollLockUntil) return;
     const index = pageCards.findIndex((card) => card.getBoundingClientRect().bottom > window.innerHeight * 0.4);
     if (index < 0 || index === state.currentPageIndex) return;
     state.currentPageIndex = index;
     updateActivePageClasses();
     renderNearbyPages();
+    schedulePendingRender();
     saveReadingPosition();
   }, { passive: true });
-  document.getElementById('fitWidthBtn').addEventListener('click', fitWidth);
+  document.getElementById('fitWidthBtn').addEventListener('click', () => fitWidth());
+  // Rotating the phone changes the width, never the keyboard; refit once the new size settles.
+  let lastViewportWidth = window.innerWidth;
+  let refitTimer = null;
+  window.addEventListener('resize', () => {
+    if (Math.abs(window.innerWidth - lastViewportWidth) < 20) return;
+    clearTimeout(refitTimer);
+    refitTimer = setTimeout(() => {
+      lastViewportWidth = window.innerWidth;
+      if (state.pages.length) fitWidth(false);
+    }, 120);
+  });
   document.getElementById('fontSizeUpBtn').addEventListener('click', () => adjustFontSizeForAllBlocks(1));
   document.getElementById('fontSizeDownBtn').addEventListener('click', () => adjustFontSizeForAllBlocks(-1));
   document.querySelectorAll('.layout-btn[data-reading-mode]').forEach((button) => { button.addEventListener('click', () => { state.readingMode = button.dataset.readingMode; document.querySelectorAll('.layout-btn[data-reading-mode]').forEach((btn) => btn.classList.toggle('active', btn === button)); applyLayoutClasses(); saveReadingPosition(); }); });
@@ -780,5 +1025,201 @@ function attachButtonEvents() {
     }
   });
 }
-attachButtonEvents(); attachCanvasGestureHandlers(); applyLayoutClasses(); setStatus('Sẵn sàng. Mở thư mục manga để bắt đầu.');
-if (window.AndroidBridge?.restoreProject) window.AndroidBridge.restoreProject();
+function formatAgo(timestamp) {
+  const minutes = Math.floor((Date.now() - timestamp) / 60000);
+  if (!timestamp || minutes < 1) return 'vừa xong';
+  if (minutes < 60) return `${minutes} phút trước`;
+  if (minutes < 1440) return `${Math.floor(minutes / 60)} giờ trước`;
+  return `${Math.floor(minutes / 1440)} ngày trước`;
+}
+function buildLibraryCard(entry) {
+  const total = Number(entry.total) || 0;
+  const page = Math.min(Number(entry.page) || 0, Math.max(total - 1, 0));
+  const card = document.createElement('div');
+  card.className = 'library-card';
+  const placeholder = () => { const empty = document.createElement('div'); empty.className = 'library-cover empty'; empty.textContent = '📖'; return empty; };
+  if (entry.cover) {
+    const cover = document.createElement('img');
+    cover.className = 'library-cover';
+    cover.alt = '';
+    cover.loading = 'lazy';
+    cover.src = entry.cover;
+    cover.onerror = () => cover.replaceWith(placeholder());
+    card.appendChild(cover);
+  } else {
+    card.appendChild(placeholder());
+  }
+  const info = document.createElement('div');
+  info.className = 'library-info';
+  const title = document.createElement('div');
+  title.className = 'library-title';
+  title.textContent = String(entry.name || '').replace(/\.(cbz|cbr|zip|rar)$/i, '');
+  const bar = document.createElement('div');
+  bar.className = 'library-progress';
+  const fill = document.createElement('span');
+  fill.style.width = total ? `${Math.round(((page + 1) / total) * 100)}%` : '0%';
+  bar.appendChild(fill);
+  const meta = document.createElement('div');
+  meta.className = 'library-meta';
+  meta.textContent = `${total ? `Trang ${page + 1} / ${total}` : 'Chưa biết số trang'} · ${formatAgo(entry.lastOpened)}`;
+  info.append(title, bar, meta);
+  card.appendChild(info);
+  const remove = document.createElement('button');
+  remove.type = 'button';
+  remove.className = 'library-remove';
+  remove.textContent = '✕';
+  let resetTimer = null;
+  remove.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!remove.classList.contains('confirm')) {
+      remove.classList.add('confirm');
+      remove.textContent = 'Xoá?';
+      resetTimer = setTimeout(() => { remove.classList.remove('confirm'); remove.textContent = '✕'; }, 3000);
+      return;
+    }
+    clearTimeout(resetTimer);
+    window.AndroidBridge.removeLibraryEntry(entry.id);
+    renderLibrary();
+  });
+  card.appendChild(remove);
+  card.addEventListener('click', () => {
+    setStatus(`Đang mở ${title.textContent}...`);
+    window.AndroidBridge.openLibraryEntry(entry.id);
+  });
+  return card;
+}
+function renderLibrary() {
+  let entries = [];
+  if (window.AndroidBridge?.getLibrary) {
+    try { entries = JSON.parse(window.AndroidBridge.getLibrary()); } catch (error) { console.error(error); }
+  }
+  libraryGrid.replaceChildren();
+  if (!entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'library-empty';
+    empty.textContent = 'Thư viện trống. Bấm "Mở file nén" để thêm truyện đầu tiên.';
+    libraryGrid.appendChild(empty);
+    return;
+  }
+  entries.forEach((entry) => libraryGrid.appendChild(buildLibraryCard(entry)));
+}
+function showLibrary() {
+  flushReadingPosition();
+  document.getElementById('libraryCloseBtn').hidden = !state.pages.length;
+  libraryMessage.textContent = '';
+  renderLibrary();
+  libraryEl.classList.remove('hidden');
+}
+function hideLibrary() { libraryEl.classList.add('hidden'); }
+// Called by the native back button: dialogs first, then reader to library, then let the app exit.
+window.handleBack = () => {
+  const openModal = [editModal, findModal, document.getElementById('archiveModal')].find((modal) => !modal.classList.contains('hidden'));
+  if (openModal) { openModal.classList.add('hidden'); return true; }
+  if (libraryEl.classList.contains('hidden')) { showLibrary(); return true; }
+  return false;
+};
+// Tap changes a numeric field by one step; holding repeats, so sizes never need the keyboard.
+function attachStepperButtons() {
+  document.querySelectorAll('.step-btn').forEach((button) => {
+    const input = document.getElementById(button.dataset.stepTarget);
+    const apply = () => {
+      const min = input.min === '' ? -Infinity : Number(input.min);
+      const max = input.max === '' ? Infinity : Number(input.max);
+      input.value = String(Math.min(max, Math.max(min, (Number(input.value) || 0) + Number(button.dataset.step))));
+    };
+    let delay = null;
+    let repeat = null;
+    const stop = () => { clearTimeout(delay); clearInterval(repeat); };
+    button.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      apply();
+      delay = setTimeout(() => { repeat = setInterval(apply, 80); }, 400);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((type) => button.addEventListener(type, stop));
+    button.addEventListener('click', (event) => { if (event.detail === 0) apply(); });
+  });
+}
+// What was on screen last time (original, a translation, or image only) comes back on the next launch.
+function applyDisplayMode(mode) {
+  state.displayMode = mode;
+  document.querySelectorAll('.mode-btn').forEach((button) => button.classList.toggle('active', Number(button.dataset.mode) === mode));
+  localStorage.setItem('mangaReader.display', JSON.stringify({ mode, last: state.lastTranslationMode }));
+}
+function restoreDisplayMode() {
+  try {
+    const saved = JSON.parse(localStorage.getItem('mangaReader.display'));
+    if (saved && [0, 1, 2, 3].includes(saved.mode)) {
+      if ([1, 2, 3].includes(saved.last)) state.lastTranslationMode = saved.last;
+      applyDisplayMode(saved.mode);
+      return;
+    }
+  } catch (error) { console.warn('Không thể khôi phục chế độ hiển thị:', error); }
+  applyDisplayMode(state.displayMode);
+}
+// Only swipes that start at the very top edge show the menu, so scrolling or flipping pages never pops it up.
+// Hiding also works from anywhere on the menu itself, since a tall menu in landscape can cover the page.
+function attachMenuSwipe() {
+  let start = null;
+  const overlayOpen = () => [editModal, findModal, document.getElementById('archiveModal')].some((modal) => !modal.classList.contains('hidden')) || !libraryEl.classList.contains('hidden');
+  document.addEventListener('touchstart', (event) => {
+    if (event.touches.length !== 1) { start = null; return; }
+    const touch = event.touches[0];
+    const topZone = Math.min(96, window.innerHeight * 0.15);
+    start = {
+      x: touch.clientX,
+      y: touch.clientY,
+      done: false,
+      inTopZone: touch.clientY <= topZone,
+      onMenu: !toolbar.classList.contains('collapsed') && toolbar.contains(event.target),
+    };
+  }, { passive: true });
+  document.addEventListener('touchmove', (event) => {
+    if (!start || start.done || event.touches.length !== 1 || overlayOpen()) return;
+    const dx = event.touches[0].clientX - start.x;
+    const dy = event.touches[0].clientY - start.y;
+    if (Math.abs(dy) < 50 || Math.abs(dy) < Math.abs(dx) * 1.5) return;
+    start.done = true;
+    if (dy < 0 && (start.inTopZone || start.onMenu)) toolbar.classList.add('collapsed');
+    else if (dy > 0 && start.inTopZone) toolbar.classList.remove('collapsed');
+  }, { passive: true });
+  ['touchend', 'touchcancel'].forEach((type) => document.addEventListener(type, () => { start = null; }, { passive: true }));
+}
+// A swipe moving right to left (dx < 0) advances in comic and goes back in manga.
+function swipeFlip(dx) {
+  const forward = state.readingMode === 'manga' ? dx > 0 : dx < 0;
+  goToPage(forward ? 1 : -1);
+}
+// Swipes use touch events because touch-action lets the browser pan, which cancels pointer events mid-gesture.
+function attachPageSwipe() {
+  let start = null;
+  pageContainer.addEventListener('touchstart', (event) => {
+    if (!isPagedMode() || event.touches.length !== 1) { start = null; return; }
+    const touch = event.touches[0];
+    const wrap = event.target.closest?.('.page-canvas-wrap') || null;
+    start = { x: touch.clientX, y: touch.clientY, wrap, scrollLeft: wrap ? wrap.scrollLeft : 0 };
+  }, { passive: true });
+  pageContainer.addEventListener('touchmove', (event) => { if (event.touches.length > 1) start = null; }, { passive: true });
+  pageContainer.addEventListener('touchend', (event) => {
+    const gesture = start;
+    start = null;
+    if (!gesture || event.touches.length || !isPagedMode()) return;
+    const touch = event.changedTouches[0];
+    const dx = touch.clientX - gesture.x;
+    const dy = touch.clientY - gesture.y;
+    // A zoomed-in page that scrolled sideways was panned, not flipped.
+    const panned = gesture.wrap && Math.abs(gesture.wrap.scrollLeft - gesture.scrollLeft) > 2;
+    if (panned || Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    swipeFlip(dx);
+  }, { passive: true });
+}
+function attachLibraryEvents() {
+  document.getElementById('libraryBtn').addEventListener('click', showLibrary);
+  document.getElementById('libraryCloseBtn').addEventListener('click', hideLibrary);
+  document.getElementById('libraryOpenArchiveBtn').addEventListener('click', () => {
+    if (window.AndroidBridge?.pickArchive) window.AndroidBridge.pickArchive(); else setStatus('Chỉ mở được file nén trong ứng dụng Android.');
+  });
+  document.getElementById('libraryOpenFolderBtn').addEventListener('click', () => folderPicker.click());
+}
+attachButtonEvents(); attachLibraryEvents(); attachStepperButtons(); attachMenuSwipe(); attachPageSwipe(); attachCanvasGestureHandlers(); applyLayoutClasses(); setStatus('Sẵn sàng. Mở thư mục manga để bắt đầu.');
+restoreDisplayMode();
+showLibrary();

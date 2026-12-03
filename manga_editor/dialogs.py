@@ -1,3 +1,4 @@
+import os
 import copy
 from PyQt6.QtWidgets import (
     QDialog,
@@ -21,12 +22,110 @@ from PyQt6.QtWidgets import (
     QHeaderView,
     QGridLayout,
     QDialogButtonBox,
+    QScrollArea,
+    QWidget,
+    QFileDialog,
+    QListWidget,
+    QListWidgetItem,
+    QAbstractItemView,
+    QStyle,
+    QPlainTextEdit,
+    QTextEdit,
 )
-from PyQt6.QtGui import QFont, QColor
-from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QFont, QColor, QTextCursor, QPixmap, QIcon, QTextCharFormat
+from PyQt6.QtCore import Qt, QSize, pyqtSignal
+
+from .pdf_text_import import NEW_TEXTBOX
+from .builtin_fonts import DEFAULT_FONT_FAMILY
+from .image_io import load_pixmap
+
+from .models import (
+    TEXT_SLOT_LABELS,
+    TRANSPARENT_MASK_COLOR,
+    get_block_slot_text,
+    normalize_mask_fill_color,
+    text_index_from_qt,
+)
+
+
+class CbzCoverDialog(QDialog):
+    def __init__(self, image_paths, parent=None, browse_directory=""):
+        super().__init__(parent)
+        self.setWindowTitle("Chọn Cover CBZ")
+        self.resize(800, 580)
+        self.browse_directory = browse_directory
+        self._external_item = None
+
+        layout = QVBoxLayout(self)
+        browse_button = QPushButton("Browse ảnh cover...")
+        browse_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
+        browse_button.clicked.connect(self._browse_cover)
+        layout.addWidget(browse_button, alignment=Qt.AlignmentFlag.AlignLeft)
+
+        self.page_list = QListWidget()
+        self.page_list.setViewMode(QListWidget.ViewMode.IconMode)
+        self.page_list.setResizeMode(QListWidget.ResizeMode.Adjust)
+        self.page_list.setMovement(QListWidget.Movement.Static)
+        self.page_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+        self.page_list.setIconSize(QSize(120, 160))
+        self.page_list.setGridSize(QSize(170, 210))
+        self.page_list.setSpacing(4)
+        self.page_list.setWordWrap(True)
+        layout.addWidget(self.page_list)
+        for index, path in enumerate(image_paths):
+            item = self._make_item(path, f"Trang {index + 1}")
+            item.setData(Qt.ItemDataRole.UserRole, {"cover_page_index": index, "cover_image_path": None})
+            self.page_list.addItem(item)
+        if self.page_list.count():
+            self.page_list.setCurrentRow(0)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _make_item(self, path, label):
+        pixmap = load_pixmap(path)
+        thumbnail = pixmap.scaled(
+            self.page_list.iconSize(),
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        ) if not pixmap.isNull() else QPixmap()
+        item = QListWidgetItem(QIcon(thumbnail), f"{label}\n{os.path.basename(path)}")
+        item.setToolTip(path)
+        return item
+
+    def _browse_cover(self):
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Chọn ảnh cover", self.browse_directory,
+            "Images (*.jpg *.jpeg *.png *.bmp *.webp *.tif *.tiff)",
+        )
+        if path:
+            self.set_external_cover(path)
+
+    def set_external_cover(self, path):
+        if load_pixmap(path).isNull():
+            QMessageBox.warning(self, "Chọn Cover CBZ", "Không đọc được ảnh cover.")
+            return
+        if self._external_item is not None:
+            self.page_list.takeItem(self.page_list.row(self._external_item))
+        item = self._make_item(path, "Cover ngoài")
+        item.setData(Qt.ItemDataRole.UserRole, {"cover_page_index": None, "cover_image_path": path})
+        self._external_item = item
+        self.page_list.insertItem(0, item)
+        self.page_list.setCurrentItem(item)
+        self.page_list.scrollToTop()
+        self.browse_directory = os.path.dirname(path)
+
+    def values(self):
+        item = self.page_list.currentItem()
+        return item.data(Qt.ItemDataRole.UserRole) if item is not None else {}
 
 
 class EditBlockDialog(QDialog):
+    CUSTOM_STYLE_NAME = "Custom"
+    changed = pyqtSignal()  # any control changed; used by the reader's live-preview edit pane
+
     def __init__(self, block, parent=None, display_lang_index=0):
         super().__init__(parent)
         self.setWindowTitle("Thiết lập Textbox")
@@ -35,7 +134,12 @@ class EditBlockDialog(QDialog):
         self.display_lang_index = display_lang_index
 
         layout = QVBoxLayout(self)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
         form = QFormLayout()
+        content_layout.addLayout(form)
 
         # Show text based on display language
         # Check for rich text (HTML) first, fallback to plain text
@@ -50,6 +154,13 @@ class EditBlockDialog(QDialog):
             initial_text = block.text
         self.text_edit = QTextEdit()
         self.text_edit.setAcceptRichText(True)
+        self.text_edit.textChanged.connect(self.changed.emit)
+        text_default_font = QFont(block.font_family, int(block.get_font_size(display_lang_index)))
+        text_default_font.setBold(bool(getattr(block, "font_bold", False)))
+        text_default_font.setItalic(bool(getattr(block, "font_italic", False)))
+        text_default_font.setUnderline(bool(getattr(block, "font_underline", False)))
+        self.text_edit.setFont(text_default_font)
+        self.text_edit.document().setDefaultFont(text_default_font)
         if html_text:
             self.text_edit.setHtml(html_text)
         elif initial_text is not None:
@@ -59,13 +170,29 @@ class EditBlockDialog(QDialog):
 
         self.font_combo = QFontComboBox()
         self.font_combo.setFontFilters(QFontComboBox.FontFilter.ScalableFonts)
-        self.font_combo.setCurrentFont(QFont(block.font_family))
+        self._set_font_combo_family(block.font_family)
         form.addRow("Font:", self.font_combo)
 
         self.size_spin = QSpinBox()
         self.size_spin.setRange(1, 500)
-        self.size_spin.setValue(int(block.font_size))
+        self.size_spin.setValue(int(block.get_font_size(display_lang_index)))
         form.addRow("Cỡ chữ:", self.size_spin)
+
+        self.vertical_text_check = QCheckBox("Chữ dọc")
+        self.vertical_text_check.setChecked(bool(block.get_vertical_text(display_lang_index)))
+        form.addRow("Hướng chữ:", self.vertical_text_check)
+
+        font_style_layout = QHBoxLayout()
+        self.bold_check = QCheckBox("Đậm")
+        self.bold_check.setChecked(bool(getattr(block, "font_bold", False)))
+        self.italic_check = QCheckBox("Nghiêng")
+        self.italic_check.setChecked(bool(getattr(block, "font_italic", False)))
+        self.underline_check = QCheckBox("Gạch chân")
+        self.underline_check.setChecked(bool(getattr(block, "font_underline", False)))
+        font_style_layout.addWidget(self.bold_check)
+        font_style_layout.addWidget(self.italic_check)
+        font_style_layout.addWidget(self.underline_check)
+        form.addRow("Kiểu chữ:", font_style_layout)
 
         self.bg_combo = QComboBox()
         self.bg_combo.addItems(["Nền Trắng", "Trong suốt", "Tùy chỉnh màu"])
@@ -91,6 +218,7 @@ class EditBlockDialog(QDialog):
 
         self.mask_color_btn = QPushButton("Chọn màu mask")
         self.mask_color_btn.clicked.connect(self.pick_mask_color)
+        self._staged_mask_fill_color = getattr(block, "mask_fill_color", "#FFFFFF")
         self._refresh_mask_color_button()
         form.addRow("Màu mask:", self.mask_color_btn)
 
@@ -104,6 +232,39 @@ class EditBlockDialog(QDialog):
         mode = getattr(block, "text_render_mode", 0)
         self.text_render_mode_combo.setCurrentIndex(int(mode))
         form.addRow("Hiển thị:", self.text_render_mode_combo)
+
+        self.h_align_combo = QComboBox()
+        self.h_align_combo.addItem("Trái", "left")
+        self.h_align_combo.addItem("Giữa", "center")
+        self.h_align_combo.addItem("Phải", "right")
+        current_h = getattr(block, "h_align", "center")
+        self.h_align_combo.setCurrentIndex({"left": 0, "center": 1, "right": 2}.get(current_h, 1))
+        form.addRow("Căn ngang:", self.h_align_combo)
+
+        self.v_align_combo = QComboBox()
+        self.v_align_combo.addItem("Trên", "top")
+        self.v_align_combo.addItem("Giữa", "center")
+        self.v_align_combo.addItem("Dưới", "bottom")
+        current_v = getattr(block, "v_align", "center")
+        self.v_align_combo.setCurrentIndex({"top": 0, "center": 1, "bottom": 2}.get(current_v, 1))
+        form.addRow("Căn dọc:", self.v_align_combo)
+
+        self.warp_type_combo = QComboBox()
+        self.warp_type_combo.addItem("Không", "none")
+        self.warp_type_combo.addItem("Arc", "arc")
+        self.warp_type_combo.addItem("Flag", "flag")
+        self.warp_type_combo.addItem("Wave", "wave")
+        self.warp_type_combo.addItem("Bulge", "bulge")
+        self.warp_type_combo.addItem("Twist", "twist")
+        current_warp = getattr(block, "warp_type", "none")
+        self.warp_type_combo.setCurrentIndex({"none": 0, "arc": 1, "flag": 2, "wave": 3, "bulge": 4, "twist": 5}.get(current_warp, 0))
+        form.addRow("Hiệu ứng warp:", self.warp_type_combo)
+
+        self.warp_amount_spin = QSpinBox()
+        self.warp_amount_spin.setRange(0, 200)
+        self.warp_amount_spin.setValue(int(getattr(block, "warp_amount", 0)))
+        self.warp_amount_spin.setSuffix(" %")
+        form.addRow("Cường độ warp:", self.warp_amount_spin)
 
         # Shape controls
         self.shape_combo = QComboBox()
@@ -120,14 +281,13 @@ class EditBlockDialog(QDialog):
         style_group = QGroupBox("Style Presets")
         style_layout = QHBoxLayout()
         self.style_combo = QComboBox()
+        self.style_combo.blockSignals(True)
         try:
             styles = self.parent_window.settings.value("saved_styles", {}, type=dict)
         except AttributeError:
             styles = {}
-        if styles:
-            self.style_combo.addItems(styles.keys())
-        else:
-            self.style_combo.addItem("Chưa có style")
+        self.style_combo.addItem(self.CUSTOM_STYLE_NAME)
+        self.style_combo.addItems(styles.keys())
 
         btn_save_style = QPushButton("Lưu thành Style mới")
         btn_save_style.clicked.connect(self.save_this_style)
@@ -175,10 +335,18 @@ class EditBlockDialog(QDialog):
         ok.clicked.connect(self.accept)
         btns.addWidget(ok)
 
-        layout.addLayout(form)
-        layout.addLayout(btns)
+        content_layout.addLayout(btns)
 
+        scroll.setWidget(content)
+        layout.addWidget(scroll)
+
+        self._refresh_style_color_buttons()
+        self.style_combo.blockSignals(False)
         self.style_combo.currentTextChanged.connect(self.on_style_preset_changed)
+        self._sync_style_combo_to_controls(styles)
+        self._connect_style_control_changes()
+        self.resize(620, 520)
+        self.setMinimumSize(620, 520)
         
         # Initialize control states
         self.on_bg_type_changed(self.bg_combo.currentIndex())
@@ -187,7 +355,7 @@ class EditBlockDialog(QDialog):
         if not hasattr(self.parent_window, "settings"):
             return
         current_name = self.style_combo.currentText()
-        if current_name == "Chưa có style":
+        if current_name == self.CUSTOM_STYLE_NAME:
             current_name = ""
 
         name, ok = QInputDialog.getText(
@@ -200,37 +368,17 @@ class EditBlockDialog(QDialog):
         if not ok or not name:
             return
 
-        style_data = {
-            "font_family": self.font_combo.currentFont().family(),
-            "font_size": self.size_spin.value(),
-            "vertical_text": bool(getattr(self.block, "vertical_text", False)),
-            "h_align": getattr(self.block, "h_align", "center"),
-            "v_align": getattr(self.block, "v_align", "center"),
-            "font_bold": bool(getattr(self.block, "font_bold", False)),
-            "font_italic": bool(getattr(self.block, "font_italic", False)),
-            "font_underline": bool(getattr(self.block, "font_underline", False)),
-            "warp_type": getattr(self.block, "warp_type", "none"),
-            "warp_amount": int(getattr(self.block, "warp_amount", 0)),
-            "text_color": self.block.text_color.name(),
-            "bg_transparent": self.bg_combo.currentIndex() == 1,
-            "background_color": self.block.background_color.name(),
-            "background_opacity": self.bg_opacity_spin.value() / 100.0,
-            "shape": self.block.shape,
-            "corner_radius": self.corner_radius_spin.value(),
-            "has_outline": self.check_out.isChecked(),
-            "outline_color": self.block.outline_color.name(),
-            "outline_thickness": self.spin_out.value(),
-            "has_glow": self.check_glow.isChecked(),
-            "glow_color": self.block.glow_color.name(),
-            "glow_thickness": self.spin_glow_t.value(),
-        }
+        style_data = self._control_style_data()
 
         saved = self.parent_window.settings.value("saved_styles", {}, type=dict)
         saved[name] = style_data
         self.parent_window.settings.setValue("saved_styles", saved)
+        self.style_combo.blockSignals(True)
         self.style_combo.clear()
+        self.style_combo.addItem(self.CUSTOM_STYLE_NAME)
         self.style_combo.addItems(saved.keys())
         self.style_combo.setCurrentText(name)
+        self.style_combo.blockSignals(False)
         if hasattr(self.parent_window, "show_toast"):
             self.parent_window.show_toast(f"✨ Đã lưu style: {name}")
 
@@ -238,7 +386,7 @@ class EditBlockDialog(QDialog):
         if not hasattr(self.parent_window, "settings"):
             return
         name = self.style_combo.currentText()
-        if name == "Chưa có style":
+        if name == self.CUSTOM_STYLE_NAME:
             return
         confirm = QMessageBox.question(
             self,
@@ -251,13 +399,158 @@ class EditBlockDialog(QDialog):
         saved = self.parent_window.settings.value("saved_styles", {}, type=dict)
         saved.pop(name, None)
         self.parent_window.settings.setValue("saved_styles", saved)
+        self.style_combo.blockSignals(True)
         self.style_combo.clear()
-        if saved:
-            self.style_combo.addItems(saved.keys())
-        else:
-            self.style_combo.addItem("Chưa có style")
+        self.style_combo.addItem(self.CUSTOM_STYLE_NAME)
+        self.style_combo.addItems(saved.keys())
+        self.style_combo.setCurrentText(self.CUSTOM_STYLE_NAME)
+        self.style_combo.blockSignals(False)
         if hasattr(self.parent_window, "show_toast"):
             self.parent_window.show_toast(f"🗑️ Đã xóa style: {name}", "#e67e22")
+
+    def _control_style_data(self):
+        bg_index = self.bg_combo.currentIndex()
+        background_color = QColor(255, 255, 255) if bg_index == 0 else self.block.background_color
+        return {
+            "font_family": self.font_combo.currentFont().family(),
+            "font_size": self.size_spin.value(),
+            "vertical_text": self.vertical_text_check.isChecked(),
+            "h_align": self.h_align_combo.currentData(),
+            "v_align": self.v_align_combo.currentData(),
+            "font_bold": self.bold_check.isChecked(),
+            "font_italic": self.italic_check.isChecked(),
+            "font_underline": self.underline_check.isChecked(),
+            "warp_type": self.warp_type_combo.currentData(),
+            "warp_amount": self.warp_amount_spin.value(),
+            "text_color": self.block.text_color.name(),
+            "bg_transparent": bg_index == 1,
+            "background_color": background_color.name(),
+            "background_opacity": self.bg_opacity_spin.value() / 100.0,
+            "mask_fill_color": normalize_mask_fill_color(self._staged_mask_fill_color),
+            "text_render_mode": self.text_render_mode_combo.currentIndex(),
+            "shape": {0: "rectangle", 1: "rounded_rectangle", 2: "ellipse"}.get(
+                self.shape_combo.currentIndex(), "rectangle"
+            ),
+            "corner_radius": self.corner_radius_spin.value(),
+            "has_outline": self.check_out.isChecked(),
+            "outline_color": self.block.outline_color.name(),
+            "outline_thickness": self.spin_out.value(),
+            "has_glow": self.check_glow.isChecked(),
+            "glow_color": self.block.glow_color.name(),
+            "glow_thickness": self.spin_glow_t.value(),
+        }
+
+    def _normalized_preset_data(self, preset):
+        defaults = {
+            "font_family": DEFAULT_FONT_FAMILY,
+            "font_size": 12,
+            "vertical_text": False,
+            "h_align": "center",
+            "v_align": "center",
+            "font_bold": False,
+            "font_italic": False,
+            "font_underline": False,
+            "warp_type": "none",
+            "warp_amount": 0,
+            "text_color": "#000000",
+            "bg_transparent": True,
+            "background_color": "#ffffff",
+            "background_opacity": 1.0,
+            "mask_fill_color": "#ffffff",
+            "text_render_mode": 0,
+            "shape": "rectangle",
+            "corner_radius": 10,
+            "has_outline": True,
+            "outline_color": "#ffffff",
+            "outline_thickness": 4,
+            "has_glow": False,
+            "glow_color": "#ffffff",
+            "glow_thickness": 10,
+        }
+        defaults.update(preset or {})
+        defaults["mask_fill_color"] = normalize_mask_fill_color(defaults["mask_fill_color"])
+        return defaults
+
+    def _preset_matches_controls(self, preset):
+        current = self._control_style_data()
+        normalized = self._normalized_preset_data(preset)
+        for key, current_value in current.items():
+            preset_value = normalized[key]
+            if key.endswith("color"):
+                preset_value = QColor(preset_value).name()
+            elif isinstance(current_value, bool):
+                preset_value = bool(preset_value)
+            elif isinstance(current_value, int):
+                preset_value = int(preset_value)
+            elif isinstance(current_value, float):
+                preset_value = round(float(preset_value), 4)
+                current_value = round(current_value, 4)
+            if current_value != preset_value:
+                return False
+        return True
+
+    def _sync_style_combo_to_controls(self, styles=None):
+        if styles is None:
+            styles = self.parent_window.settings.value("saved_styles", {}, type=dict)
+        matched_name = next(
+            (name for name, preset in styles.items() if self._preset_matches_controls(preset)),
+            self.CUSTOM_STYLE_NAME,
+        )
+        self.style_combo.blockSignals(True)
+        self.style_combo.setCurrentText(matched_name)
+        self.style_combo.blockSignals(False)
+
+    def _mark_style_custom(self, *args):
+        if getattr(self, "_applying_style_preset", False):
+            return
+        self.style_combo.blockSignals(True)
+        self.style_combo.setCurrentText(self.CUSTOM_STYLE_NAME)
+        self.style_combo.blockSignals(False)
+        self.changed.emit()
+
+    def _connect_style_control_changes(self):
+        combos = (
+            self.font_combo,
+            self.bg_combo,
+            self.text_render_mode_combo,
+            self.h_align_combo,
+            self.v_align_combo,
+            self.warp_type_combo,
+            self.shape_combo,
+        )
+        spins = (
+            self.size_spin,
+            self.bg_opacity_spin,
+            self.warp_amount_spin,
+            self.corner_radius_spin,
+            self.spin_out,
+            self.spin_glow_t,
+        )
+        checks = (
+            self.vertical_text_check,
+            self.bold_check,
+            self.italic_check,
+            self.underline_check,
+            self.check_out,
+            self.check_glow,
+        )
+        for combo in combos:
+            combo.currentIndexChanged.connect(self._mark_style_custom)
+        for spin in spins:
+            spin.valueChanged.connect(self._mark_style_custom)
+        for check in checks:
+            check.toggled.connect(self._mark_style_custom)
+
+    def _refresh_style_color_buttons(self):
+        colors = (
+            (self.btn_txt_c, "Màu Chữ", self.block.text_color),
+            (self.btn_out_c, "Màu Viền", self.block.outline_color),
+            (self.btn_glow_c, "Màu Glow", self.block.glow_color),
+            (self.bg_color_btn, "Màu nền", self.block.background_color),
+        )
+        for button, label, color in colors:
+            color = QColor(color)
+            button.setText(f"{label}: {color.name()}")
 
     def on_style_preset_changed(self):
         if not hasattr(self.parent_window, "settings"):
@@ -267,12 +560,20 @@ class EditBlockDialog(QDialog):
         preset = styles.get(style_name)
         if not preset:
             return
-        self.font_combo.setCurrentFont(QFont(preset["font_family"]))
-        self.size_spin.setValue(preset["font_size"])
+        preset = self._normalized_preset_data(preset)
+        self._applying_style_preset = True
+        self._set_font_combo_family(preset["font_family"])
+        if bool(preset.get("apply_font_size", True)):
+            self.size_spin.setValue(int(preset["font_size"]))
+        self.vertical_text_check.setChecked(bool(preset["vertical_text"]))
+        self.bold_check.setChecked(bool(preset["font_bold"]))
+        self.italic_check.setChecked(bool(preset["font_italic"]))
+        self.underline_check.setChecked(bool(preset["font_underline"]))
+        self.text_render_mode_combo.setCurrentIndex(int(preset["text_render_mode"]))
         
         # Update background settings
-        bg_transparent = preset.get("bg_transparent", False)
-        bg_color = preset.get("background_color", "#FFFFFF")
+        bg_transparent = bool(preset["bg_transparent"])
+        bg_color = preset["background_color"]
         if bg_transparent:
             self.bg_combo.setCurrentIndex(1)  # Transparent
         elif bg_color != "#FFFFFF":
@@ -280,32 +581,34 @@ class EditBlockDialog(QDialog):
         else:
             self.bg_combo.setCurrentIndex(0)  # White
             
-        self.bg_opacity_spin.setValue(int(preset.get("background_opacity", 1.0) * 100))
+        self.bg_opacity_spin.setValue(int(round(float(preset["background_opacity"]) * 100)))
         
         # Update shape settings
-        shape_index = {"rectangle": 0, "rounded_rectangle": 1, "ellipse": 2}.get(preset.get("shape", "rectangle"), 0)
+        shape_index = {"rectangle": 0, "rounded_rectangle": 1, "ellipse": 2}.get(preset["shape"], 0)
         self.shape_combo.setCurrentIndex(shape_index)
-        self.corner_radius_spin.setValue(preset.get("corner_radius", 10))
+        self.corner_radius_spin.setValue(int(preset["corner_radius"]))
         
-        self.check_out.setChecked(preset["has_outline"])
-        self.spin_out.setValue(preset["outline_thickness"])
-        self.check_glow.setChecked(preset["has_glow"])
-        self.spin_glow_t.setValue(preset["glow_thickness"])
+        self.check_out.setChecked(bool(preset["has_outline"]))
+        self.spin_out.setValue(int(preset["outline_thickness"]))
+        self.check_glow.setChecked(bool(preset["has_glow"]))
+        self.spin_glow_t.setValue(int(preset["glow_thickness"]))
         
         self.block.text_color = QColor(preset["text_color"])
         self.block.outline_color = QColor(preset["outline_color"])
         self.block.glow_color = QColor(preset["glow_color"])
         self.block.background_color = QColor(bg_color)
-        self.block.h_align = preset.get("h_align", getattr(self.block, "h_align", "center"))
-        self.block.v_align = preset.get("v_align", getattr(self.block, "v_align", "center"))
-        self.block.font_bold = bool(preset.get("font_bold", getattr(self.block, "font_bold", False)))
-        self.block.font_italic = bool(preset.get("font_italic", getattr(self.block, "font_italic", False)))
-        self.block.font_underline = bool(preset.get("font_underline", getattr(self.block, "font_underline", False)))
-        self.block.warp_type = preset.get("warp_type", getattr(self.block, "warp_type", "none"))
-        self.block.warp_amount = int(preset.get("warp_amount", getattr(self.block, "warp_amount", 0)))
+        self._staged_mask_fill_color = preset["mask_fill_color"]
+
+        self.h_align_combo.setCurrentIndex({"left": 0, "center": 1, "right": 2}.get(preset["h_align"], 1))
+        self.v_align_combo.setCurrentIndex({"top": 0, "center": 1, "bottom": 2}.get(preset["v_align"], 1))
+        self.warp_type_combo.setCurrentIndex({"none": 0, "arc": 1, "flag": 2, "wave": 3, "bulge": 4, "twist": 5}.get(preset["warp_type"], 0))
+        self.warp_amount_spin.setValue(int(preset["warp_amount"]))
         
-        # Update control states
+        self._refresh_style_color_buttons()
+        self._refresh_mask_color_button()
         self.on_bg_type_changed(self.bg_combo.currentIndex())
+        self._applying_style_preset = False
+        self.changed.emit()
 
     def pick(self, target):
         color = QColorDialog.getColor()
@@ -317,14 +620,27 @@ class EditBlockDialog(QDialog):
             self.block.outline_color = color
         elif target == "glow":
             self.block.glow_color = color
+        self._refresh_style_color_buttons()
+        self._mark_style_custom()
 
     def pick_bg_color(self):
         color = QColorDialog.getColor(self.block.background_color)
         if color.isValid():
             self.block.background_color = color
+            self._refresh_style_color_buttons()
+            self._mark_style_custom()
 
     def _refresh_mask_color_button(self):
-        color = QColor(getattr(self.block, "mask_fill_color", "#FFFFFF"))
+        normalized = normalize_mask_fill_color(
+            getattr(self, "_staged_mask_fill_color", "#FFFFFF")
+        )
+        if normalized == TRANSPARENT_MASK_COLOR:
+            self.mask_color_btn.setText("Transparent")
+            self.mask_color_btn.setStyleSheet(
+                "background:transparent; color:#dcdcdc; min-width:96px;"
+            )
+            return
+        color = QColor(normalized)
         if not color.isValid():
             color = QColor("#FFFFFF")
         self.mask_color_btn.setText(color.name())
@@ -333,13 +649,45 @@ class EditBlockDialog(QDialog):
         )
 
     def pick_mask_color(self):
-        current = QColor(getattr(self.block, "mask_fill_color", "#FFFFFF"))
+        normalized = normalize_mask_fill_color(
+            getattr(self, "_staged_mask_fill_color", "#FFFFFF")
+        )
+        current = (
+            QColor(0, 0, 0, 0)
+            if normalized == TRANSPARENT_MASK_COLOR
+            else QColor(normalized)
+        )
         if not current.isValid():
             current = QColor("#FFFFFF")
-        color = QColorDialog.getColor(current, self, "Chọn màu mask")
+        color = QColorDialog.getColor(
+            current,
+            self,
+            "Chọn màu mask (Alpha 0 = transparent)",
+            QColorDialog.ColorDialogOption.ShowAlphaChannel,
+        )
         if color.isValid():
-            self.block.mask_fill_color = color.name()
+            self._staged_mask_fill_color = (
+                TRANSPARENT_MASK_COLOR if color.alpha() == 0 else color.name()
+            )
             self._refresh_mask_color_button()
+            self._mark_style_custom()
+
+    def _set_font_combo_family(self, family):
+        family = (family or "").strip()
+        if not family:
+            return
+        try:
+            from PyQt6.QtGui import QFontDatabase
+            if family not in QFontDatabase.families():
+                return
+        except Exception:
+            pass
+        idx = self.font_combo.findText(family)
+        if idx < 0:
+            self.font_combo.insertItem(0, family)
+            idx = 0
+        self.font_combo.setCurrentIndex(idx)
+        self.font_combo.setCurrentFont(QFont(family))
 
     def on_bg_type_changed(self, index):
         """Enable/disable background controls based on selection"""
@@ -351,7 +699,31 @@ class EditBlockDialog(QDialog):
             self.bg_opacity_spin.setEnabled(False)
 
     def accept(self):
-        # Update block properties from dialog controls
+        self.apply_to_block()
+        super().accept()
+
+    def apply_to_block(self):
+        """Write every control into self.block (also used for live preview)."""
+        cursor = self.text_edit.textCursor()
+        cursor.select(QTextCursor.SelectionType.Document)
+        fmt = cursor.charFormat()
+        fmt.setFontFamilies([self.font_combo.currentFont().family()])
+        fmt.setFontPointSize(float(self.size_spin.value()))
+        fmt.setFontWeight(QFont.Weight.Bold if self.bold_check.isChecked() else QFont.Weight.Normal)
+        fmt.setFontItalic(self.italic_check.isChecked())
+        fmt.setFontUnderline(self.underline_check.isChecked())
+        cursor.mergeCharFormat(fmt)
+        block_format = cursor.blockFormat()
+        block_format.setAlignment({
+            "left": Qt.AlignmentFlag.AlignLeft,
+            "center": Qt.AlignmentFlag.AlignCenter,
+            "right": Qt.AlignmentFlag.AlignRight,
+        }.get(self.h_align_combo.currentData(), Qt.AlignmentFlag.AlignCenter))
+        cursor.mergeBlockFormat(block_format)
+        self.text_edit.document().setDefaultFont(
+            QFont(self.font_combo.currentFont().family(), self.size_spin.value())
+        )
+
         text_value = self.text_edit.toPlainText()
         if self.display_lang_index == 0:
             self.block.text = text_value
@@ -361,7 +733,11 @@ class EditBlockDialog(QDialog):
                 self.block.translations.append("")
             self.block.translations[idx] = text_value
         self.block.font_family = self.font_combo.currentFont().family()
-        self.block.font_size = self.size_spin.value()
+        self.block.set_font_size(self.display_lang_index, self.size_spin.value())
+        self.block.set_vertical_text(self.display_lang_index, self.vertical_text_check.isChecked())
+        self.block.font_bold = self.bold_check.isChecked()
+        self.block.font_italic = self.italic_check.isChecked()
+        self.block.font_underline = self.underline_check.isChecked()
         
         # Background settings
         bg_index = self.bg_combo.currentIndex()
@@ -396,10 +772,131 @@ class EditBlockDialog(QDialog):
 
         # Text Render Mode
         self.block.text_render_mode = self.text_render_mode_combo.currentIndex()
+        self.block.h_align = self.h_align_combo.currentData()
+        self.block.v_align = self.v_align_combo.currentData()
+        self.block.warp_type = self.warp_type_combo.currentData()
+        self.block.warp_amount = self.warp_amount_spin.value()
 
-        if not getattr(self.block, "mask_fill_color", None):
+        staged_mask_color = getattr(self, "_staged_mask_fill_color", None)
+        if staged_mask_color:
+            self.block.mask_fill_color = staged_mask_color
+        elif not getattr(self.block, "mask_fill_color", None):
             self.block.mask_fill_color = "#FFFFFF"
         
+
+
+class SplitTextBoxDialog(QDialog):
+    """Choose how one text box is cut into two that keep sharing the same mask."""
+
+    SIDES = (
+        ("Cắt dọc - phần đầu ở bên phải", "vertical", "right"),
+        ("Cắt dọc - phần đầu ở bên trái", "vertical", "left"),
+        ("Cắt ngang - phần đầu ở trên", "horizontal", "top"),
+        ("Cắt ngang - phần đầu ở dưới", "horizontal", "bottom"),
+    )
+
+    def __init__(self, block, parent=None, read_right_to_left=True):
+        super().__init__(parent)
+        self.setWindowTitle("Tách textbox")
+        self.resize(640, 600)
+        self.editors = {}
+
+        layout = QVBoxLayout(self)
+        layout.addWidget(QLabel(
+            "Click vào nơi cần cắt trong từng cột văn bản. Chữ tô vàng sẽ chuyển sang "
+            "textbox mới; hai textbox vẫn dùng chung một mask."
+        ))
+
+        form = QFormLayout()
+        self.side_combo = QComboBox()
+        for label, _, _ in self.SIDES:
+            self.side_combo.addItem(label)
+        wide = block.rect.width() >= block.rect.height() * 0.8
+        default_side = ("vertical", "right" if read_right_to_left else "left") if wide else ("horizontal", "top")
+        self.side_combo.setCurrentIndex(
+            next(i for i, (_, o, s) in enumerate(self.SIDES) if (o, s) == default_side)
+        )
+        form.addRow("Chia vùng:", self.side_combo)
+        self.ratio_spin = QSpinBox()
+        self.ratio_spin.setRange(5, 95)
+        self.ratio_spin.setValue(50)
+        self.ratio_spin.setSuffix(" %")
+        form.addRow("Phần đầu chiếm:", self.ratio_spin)
+        layout.addLayout(form)
+
+        for slot in range(3):
+            text = get_block_slot_text(block, slot)
+            if not text.strip():
+                continue
+            box = QGroupBox(TEXT_SLOT_LABELS[slot])
+            box_layout = QVBoxLayout(box)
+            editor = QPlainTextEdit(text)
+            editor.setMinimumHeight(90)
+            cursor = editor.textCursor()
+            cursor.setPosition(self._default_cut(text))
+            editor.setTextCursor(cursor)
+            editor.cursorPositionChanged.connect(lambda e=editor: self._highlight_tail(e))
+            editor.textChanged.connect(lambda e=editor: self._highlight_tail(e))
+            box_layout.addWidget(editor)
+            layout.addWidget(box)
+            self.editors[slot] = editor
+            self._highlight_tail(editor)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Tách")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Hủy")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    @staticmethod
+    def _default_cut(text):
+        """Qt position of the whitespace nearest the middle (the middle itself without any)."""
+        middle = len(text) // 2
+        gaps = [i for i, char in enumerate(text) if char.isspace()]
+        if not gaps:
+            return len(text[:middle].encode("utf-16-le")) // 2
+        gap = min(gaps, key=lambda i: abs(i - middle))
+        return len(text[:gap + 1].encode("utf-16-le")) // 2
+
+    @staticmethod
+    def _highlight_tail(editor):
+        cursor = editor.textCursor()
+        tail = QTextCursor(editor.document())
+        tail.setPosition(cursor.position())
+        tail.movePosition(QTextCursor.MoveOperation.End, QTextCursor.MoveMode.KeepAnchor)
+        fmt = QTextCharFormat()
+        fmt.setBackground(QColor(255, 235, 59))
+        fmt.setForeground(QColor(0, 0, 0))
+        selection = QTextEdit.ExtraSelection()
+        selection.cursor = tail
+        selection.format = fmt
+        editor.setExtraSelections([selection])
+
+    def values(self):
+        _, orientation, first_side = self.SIDES[self.side_combo.currentIndex()]
+        slots = {}
+        for slot, editor in self.editors.items():
+            text = editor.toPlainText()
+            slots[slot] = {"text": text, "cut": text_index_from_qt(text, editor.textCursor().position())}
+        return {
+            "orientation": orientation,
+            "first_side": first_side,
+            "ratio": self.ratio_spin.value() / 100.0,
+            "slots": slots,
+        }
+
+    def accept(self):
+        slots = self.values()["slots"]
+        if slots and not any(
+            info["text"][:info["cut"]].strip() and info["text"][info["cut"]:].strip()
+            for info in slots.values()
+        ):
+            QMessageBox.information(
+                self, "Tách textbox",
+                "Hãy click vào giữa văn bản để mỗi textbox có ít nhất một phần chữ.",
+            )
+            return
         super().accept()
 
 
@@ -429,24 +926,29 @@ class ShortcutsDialog(QDialog):
         shortcuts = [
             ("--- Tệp & Project ---", ""),
             ("Ctrl + O", "Mở ảnh mới"),
-            ("Ctrl + Shift + O", "Mở project JSON"),
-            ("Ctrl + S", "Lưu project"),
+            ("Ctrl + Shift + O", "Nhập text từ file .mgt/.json"),
+            ("Ctrl + P", "In hoặc xuất PDF vector"),
+            ("Ctrl + S", "Lưu project (.mgt)"),
             ("Ctrl + Shift + S", "Xuất project tổng hợp (JSON + TXT)"),
             ("--- Chỉnh sửa ---", ""),
             ("Ctrl + Z", "Hoàn tác (Undo)"),
             ("Ctrl + Y", "Làm lại (Redo)"),
             ("Ctrl + A", "Chọn tất cả text boxes"),
+            ("Ctrl + 1…9, 0", "Áp dụng style chữ đã gán phím (gán trong thư viện style, chuột phải > Chỉnh sửa)"),
+            ("Ctrl + C / Ctrl + V", "Copy / dán textbox, mask đang chọn (lệch xuống phải một chút; theo phạm vi Di chuyển)"),
+            ("Ctrl + kéo thả", "Nhân bản textbox, mask đang chọn tại vị trí thả chuột"),
             ("Ctrl + F", "Tìm kiếm văn bản"),
             ("Ctrl + H", "Tìm và thay thế văn bản"),
             ("G", "Gộp (merge) các text boxes đang chọn"),
+            ("Shift + G", "Tách text box đang chọn thành hai (dùng chung mask)"),
             ("Delete", "Xóa các text boxes đang chọn"),
             ("← ↑ → ↓", "Di chuyển text box đang chọn từng 1px"),
             ("[", "Giảm cỡ chữ của text boxes đang chọn"),
             ("]", "Tăng cỡ chữ của text boxes đang chọn"),
             ("--- Hiển thị ---", ""),
-            ("Ctrl + 0", "Hiển thị văn bản Gốc"),
-            ("Ctrl + 1", "Hiển thị Dịch 1"),
-            ("Ctrl + 2", "Hiển thị Dịch 2"),
+            ("Ctrl + Shift + 0", "Hiển thị văn bản Gốc"),
+            ("Ctrl + Shift + 1", "Hiển thị Dịch 1"),
+            ("Ctrl + Shift + 2", "Hiển thị Dịch 2"),
             ("T", "Bật/Tắt hiển thị Text Box"),
             ("Ctrl + Wheel", "Zoom in/out"),
             ("--- Điều hướng trang ---", ""),
@@ -555,7 +1057,7 @@ class FindReplaceDialog(QDialog):
         root.addLayout(row_btn_2)
 
         self.status_label = QLabel("Sẵn sàng")
-        self.status_label.setStyleSheet("color: #2c3e50;")
+        self.status_label.setStyleSheet("color: #dcdcdc;")
         root.addWidget(self.status_label)
 
         self.btn_find_next.clicked.connect(lambda: self.app._fr_find_next(prev=False))
@@ -591,7 +1093,7 @@ class FindReplaceDialog(QDialog):
             "field": self.field_combo.currentText(),
         }
 
-    def set_status(self, text, color="#2c3e50"):
+    def set_status(self, text, color="#dcdcdc"):
         self.status_label.setText(text)
         self.status_label.setStyleSheet(f"color: {color};")
 
@@ -621,7 +1123,7 @@ class ReplaceFontDialog(QDialog):
         # Vùng Preview
         layout.addWidget(QLabel("Xem trước (Preview):"))
         self.preview_label = QLabel("Manga OCR Text Preview 123!")
-        self.preview_label.setStyleSheet("border: 1px solid #ccc; padding: 10px; background: white;")
+        self.preview_label.setStyleSheet("border: 1px solid #555; padding: 10px; background: white; color: black;")
         self.preview_label.setFixedHeight(60)
         self.preview_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         layout.addWidget(self.preview_label)
@@ -725,7 +1227,7 @@ class ReplaceStyleDialog(QDialog):
         form.addRow("Phạm vi:", self.scope_combo)
 
         self.info_label = QLabel("Chỉ thay các block đang khớp style nguồn (font/cỡ/shape/outline/glow).")
-        self.info_label.setStyleSheet("color: #555;")
+        self.info_label.setStyleSheet("color: #9b9b9b;")
 
         layout.addLayout(form)
         layout.addWidget(self.info_label)
@@ -756,139 +1258,129 @@ class ReplaceStyleDialog(QDialog):
         super().accept()
 
 
-class ApiKeyManagerDialog(QDialog):
-    PROVIDER_MAP = {
-        "Gemini": ("gemini_api_keys", "gemini_api_key"),
-        "OpenAI (Cloud GPT)": ("openai_cloud_api_keys", "openai_cloud_api_key"),
-    }
+class PdfTextImportDialog(QDialog):
+    HEADERS = ["Nhập", "Trang", "Text từ PDF", "Textbox đích", "Nội dung hiện tại", "Ghép"]
 
-    def __init__(self, parent=None):
+    def __init__(self, records, page_blocks, parent=None):
         super().__init__(parent)
-        self.parent_window = parent
-        self.setWindowTitle("Quản Lý API Keys")
-        self.setModal(True)
-        self.resize(560, 260)
+        self.setWindowTitle("Import text từ PDF")
+        self.resize(1180, 700)
+        self.records = records
+        self.page_blocks = page_blocks
 
         layout = QVBoxLayout(self)
-        form = QFormLayout()
+        layout.addWidget(QLabel(
+            "Kiểm tra từng vùng text PDF. Dòng mơ hồ hoặc lệch tỉ lệ không được chọn sẵn; "
+            "hãy chọn textbox đích và đánh dấu nếu muốn áp dụng. "
+            "Vùng chưa có textbox sẽ được tạo textbox mới (không mask)."
+        ))
+        slot_row = QHBoxLayout()
+        slot_row.addWidget(QLabel("Ghi vào cột:"))
+        self.slot_combo = QComboBox()
+        self.slot_combo.addItems(["Văn bản gốc", "Dịch 1", "Dịch 2"])
+        self.slot_combo.setCurrentIndex(1)
+        self.slot_combo.currentIndexChanged.connect(self._refresh_before_text)
+        slot_row.addWidget(self.slot_combo)
+        slot_row.addStretch()
+        layout.addLayout(slot_row)
 
-        self.provider_combo = QComboBox()
-        self.provider_combo.addItems(list(self.PROVIDER_MAP.keys()))
-        self.provider_combo.currentTextChanged.connect(self._reload_keys)
-        form.addRow("Provider:", self.provider_combo)
+        self.table = QTableWidget(len(records), len(self.HEADERS))
+        self.table.setHorizontalHeaderLabels(self.HEADERS)
+        self.table.setAlternatingRowColors(True)
+        self.table.setWordWrap(True)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setColumnWidth(0, 45)
+        self.table.setColumnWidth(1, 75)
+        self.table.setColumnWidth(2, 330)
+        self.table.setColumnWidth(3, 250)
+        self.table.setColumnWidth(4, 300)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        for row, record in enumerate(records):
+            use_item = QTableWidgetItem()
+            use_item.setFlags(use_item.flags() | Qt.ItemFlag.ItemIsUserCheckable | Qt.ItemFlag.ItemIsEnabled)
+            is_new_default = not record.get("candidates") and record.get("ratio_error", 0.0) <= 0.03
+            use_item.setCheckState(
+                Qt.CheckState.Checked
+                if record.get("automatic_match") or is_new_default else Qt.CheckState.Unchecked
+            )
+            self.table.setItem(row, 0, use_item)
+            self._set_text(row, 1, record["page_label"])
+            self._set_text(row, 2, record["text"])
 
-        self.key_combo = QComboBox()
-        self.key_combo.setEditable(True)
-        self.key_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
-        self.key_combo.lineEdit().setEchoMode(QLineEdit.EchoMode.Password)
-        self.key_combo.lineEdit().setPlaceholderText("Dán API key tại đây")
-        form.addRow("API Key:", self.key_combo)
+            page_blocks = self.page_blocks[record["page_index"]]
+            target_combo = QComboBox()
+            target_combo.addItem("— Không ghép —", None)
+            target_combo.addItem("+ Tạo textbox mới (không mask)", NEW_TEXTBOX)
+            for block_index, block in enumerate(page_blocks):
+                block_id = getattr(block, "textbox_id", "") or f"#{block_index + 1}"
+                preview = (block.text or "").replace("\n", " ")[:48]
+                target_combo.addItem(f"{block_id} | {preview}", block_index)
+            if record.get("target_index") is not None:
+                target_combo.setCurrentIndex(target_combo.findData(record["target_index"]))
+            elif not record.get("candidates"):
+                target_combo.setCurrentIndex(target_combo.findData(NEW_TEXTBOX))
+            target_combo.currentIndexChanged.connect(
+                lambda _index, row=row: self._refresh_before_text(row)
+            )
+            self.table.setCellWidget(row, 3, target_combo)
+            self._set_text(row, 4, self._current_target_text(row))
+            status_item = QTableWidgetItem(record["status"])
+            if record["status"] != "Khớp":
+                status_item.setForeground(QColor("#e6a23c"))
+            self.table.setItem(row, 5, status_item)
+            self.table.setRowHeight(row, 64)
+        layout.addWidget(self.table)
 
-        layout.addLayout(form)
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
+            parent=self,
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Áp dụng các dòng đã chọn")
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Hủy")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
 
-        btn_row = QHBoxLayout()
-        self.btn_save = QPushButton("Lưu key")
-        self.btn_set_active = QPushButton("Đặt làm key hiện tại")
-        self.btn_remove = QPushButton("Xóa key")
-        self.btn_remove.setStyleSheet("color: #e74c3c;")
-        btn_row.addWidget(self.btn_save)
-        btn_row.addWidget(self.btn_set_active)
-        btn_row.addWidget(self.btn_remove)
-        btn_row.addStretch()
-        layout.addLayout(btn_row)
+    def _set_text(self, row, column, text):
+        item = QTableWidgetItem(str(text or ""))
+        item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEditable)
+        self.table.setItem(row, column, item)
 
-        self.status_label = QLabel("")
-        self.status_label.setStyleSheet("color: #34495e;")
-        layout.addWidget(self.status_label)
+    def _current_target_text(self, row):
+        target_combo = self.table.cellWidget(row, 3)
+        target_index = target_combo.currentData() if target_combo else None
+        if target_index is None or target_index == NEW_TEXTBOX:
+            return ""
+        block = self.page_blocks[self.records[row]["page_index"]][int(target_index)]
+        slot = self.slot_combo.currentIndex()
+        if slot == 0:
+            return block.text or ""
+        translation_index = slot - 1
+        return block.translations[translation_index] if translation_index < len(block.translations) else ""
 
-        close_row = QHBoxLayout()
-        close_row.addStretch()
-        self.btn_close = QPushButton("Đóng")
-        close_row.addWidget(self.btn_close)
-        layout.addLayout(close_row)
+    def _refresh_before_text(self, row=None):
+        rows = range(self.table.rowCount()) if row is None else (row,)
+        for index in rows:
+            self._set_text(index, 4, self._current_target_text(index))
 
-        self.btn_save.clicked.connect(self._save_key)
-        self.btn_set_active.clicked.connect(self._set_active)
-        self.btn_remove.clicked.connect(self._remove_key)
-        self.btn_close.clicked.connect(self.accept)
+    def values(self):
+        rows = []
+        for row, record in enumerate(self.records):
+            combo = self.table.cellWidget(row, 3)
+            rows.append({
+                **record,
+                "use": self.table.item(row, 0).checkState() == Qt.CheckState.Checked,
+                "target_index": combo.currentData() if combo else None,
+            })
+        return {"slot": self.slot_combo.currentIndex(), "rows": rows}
 
-        self._reload_keys()
-
-    def _settings_names(self):
-        return self.PROVIDER_MAP[self.provider_combo.currentText()]
-
-    def _get_keys(self):
-        list_name, _ = self._settings_names()
-        keys = self.parent_window.settings.value(list_name, [], type=list) or []
-        return [k for k in keys if isinstance(k, str) and k.strip()]
-
-    def _set_keys(self, keys):
-        list_name, _ = self._settings_names()
-        self.parent_window.settings.setValue(list_name, keys[:20])
-
-    def _get_active(self):
-        _, active_name = self._settings_names()
-        return (self.parent_window.settings.value(active_name, "") or "").strip()
-
-    def _set_active_value(self, value):
-        _, active_name = self._settings_names()
-        self.parent_window.settings.setValue(active_name, value)
-
-    def _reload_keys(self):
-        keys = self._get_keys()
-        active = self._get_active()
-        self.key_combo.blockSignals(True)
-        self.key_combo.clear()
-        if keys:
-            self.key_combo.addItems(keys)
-        if active:
-            if active not in keys:
-                self.key_combo.addItem(active)
-            self.key_combo.setCurrentText(active)
-        self.key_combo.blockSignals(False)
-        self._set_status(f"Đang có {len(keys)} key đã lưu")
-
-    def _set_status(self, text, color="#34495e"):
-        self.status_label.setText(text)
-        self.status_label.setStyleSheet(f"color: {color};")
-
-    def _save_key(self):
-        value = self.key_combo.currentText().strip()
-        if not value:
-            self._set_status("API key trống", "#e67e22")
+    def accept(self):
+        values = self.values()
+        if not any(row["use"] and row["target_index"] is not None for row in values["rows"]):
+            QMessageBox.information(self, "Import text PDF", "Hãy chọn ít nhất một dòng và textbox đích.")
             return
-        keys = self._get_keys()
-        if value in keys:
-            keys.remove(value)
-        keys.insert(0, value)
-        self._set_keys(keys)
-        self._set_active_value(value)
-        self._reload_keys()
-        self._set_status("Đã lưu key và đặt làm key hiện tại", "#2ecc71")
+        super().accept()
 
-    def _set_active(self):
-        value = self.key_combo.currentText().strip()
-        if not value:
-            self._set_status("API key trống", "#e67e22")
-            return
-        keys = self._get_keys()
-        if value not in keys:
-            keys.insert(0, value)
-            self._set_keys(keys)
-        self._set_active_value(value)
-        self._reload_keys()
-        self._set_status("Đã đổi key hiện tại", "#2ecc71")
 
-    def _remove_key(self):
-        value = self.key_combo.currentText().strip()
-        if not value:
-            return
-        keys = self._get_keys()
-        if value in keys:
-            keys.remove(value)
-            self._set_keys(keys)
-        active = self._get_active()
-        if active == value:
-            self._set_active_value(keys[0] if keys else "")
-        self._reload_keys()
-        self._set_status("Đã xóa key", "#e67e22")
+from .api_key_dialog import ApiKeyManagerDialog  # noqa: E402,F401
+from .sync_json_dialog import JsonSyncWizardDialog

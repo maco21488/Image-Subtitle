@@ -13,7 +13,10 @@ myenv/
 # Build artifacts
 build/
 dist/
+release/
 *.spec
+!MangaEditor.spec
+!MangaReader.spec
 *.egg-info/
 *.egg
 

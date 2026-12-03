@@ -6,14 +6,38 @@ Batch translation with context memory for consistency.
 import json
 import math
 import os
+import re
+import threading
 import time
 import urllib.request
 from typing import Callable, List, Dict, Optional
 from .context_memory import ContextMemory
+from .review_pacing import is_rate_limit_error
 
 MAX_RETRIES = int(os.environ.get("MANGA_TRANSLATOR_MAX_RETRIES", "1"))
 RETRY_DELAY_BASE = 0.5
 DEFAULT_MAX_PROMPT_TOKENS = int(os.environ.get("MANGA_TRANSLATOR_MAX_PROMPT_TOKENS", "6000"))
+DEFAULT_MIN_REQUEST_INTERVAL_SECONDS = float(
+    os.environ.get("MANGA_TRANSLATOR_MIN_REQUEST_INTERVAL_SECONDS", "6")
+)
+_REQUEST_INTERVAL_OVERRIDE = os.environ.get("MANGA_TRANSLATOR_MIN_REQUEST_INTERVAL_SECONDS")
+# Conservative gaps from free-tier RPM (pro ~5, 2.5-flash ~10, lite/others ~15); first match wins.
+MODEL_REQUEST_INTERVALS = (
+    ("pro", 13.0),
+    ("flash-lite", 6.0),
+    ("2.5-flash", 7.0),
+)
+
+
+def request_interval_for_model(model_name: str) -> float:
+    """Minimum seconds between request starts; env var overrides the per-model default."""
+    if _REQUEST_INTERVAL_OVERRIDE is not None:
+        return DEFAULT_MIN_REQUEST_INTERVAL_SECONDS
+    lowered = (model_name or "").lower()
+    for hint, seconds in MODEL_REQUEST_INTERVALS:
+        if hint in lowered:
+            return seconds
+    return DEFAULT_MIN_REQUEST_INTERVAL_SECONDS
 TOKEN_OVERFLOW_HINTS = (
     "too many tokens",
     "token limit",
@@ -48,6 +72,36 @@ GEMINI_MODELS = [
     "gemini-1.5-flash",
 ]
 
+_NON_TEXT_MODEL_HINTS = ("embedding", "aqa", "imagen", "veo", "tts", "image", "audio", "robotics", "computer-use")
+
+
+def fetch_gemini_models(api_key: str, timeout: float = 10.0) -> List[str]:
+    """List every Gemini API model that supports generateContent for text (newest names first)."""
+    base = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200"
+    names: List[str] = []
+    page_token = ""
+    for _ in range(10):
+        url = base + (f"&pageToken={page_token}" if page_token else "")
+        request = urllib.request.Request(url, headers={"x-goog-api-key": api_key})
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode("utf-8", errors="replace"))
+        for item in payload.get("models", []):
+            methods = item.get("supportedGenerationMethods") or []
+            name = str(item.get("name", "")).removeprefix("models/")
+            if "generateContent" not in methods or not name:
+                continue
+            if any(hint in name.lower() for hint in _NON_TEXT_MODEL_HINTS):
+                continue
+            if name not in names:
+                names.append(name)
+        page_token = payload.get("nextPageToken") or ""
+        if not page_token:
+            break
+    gemini = sorted((n for n in names if n.startswith("gemini")), reverse=True)
+    others = sorted((n for n in names if not n.startswith("gemini")), reverse=True)
+    return gemini + others
+
+
 # Provider options for UI
 PROVIDERS = {
     "Gemini": "Google Gemini API (free tier available)",
@@ -68,11 +122,12 @@ class QuotaExceededError(Exception):
 class PartialTranslationsError(Exception):
     """Raised when provider returns fewer/more items than requested."""
 
-    def __init__(self, expected: int, actual: int, translations: List[str]):
+    def __init__(self, expected: int, actual: int, translations, aligned: bool = False):
         super().__init__(f"Expected {expected} translations, got {actual}")
         self.expected = expected
         self.actual = actual
         self.translations = translations
+        self.aligned = aligned
 
 
 def _build_manga_prompt(texts, source, target, custom_prompt, context_memory):
@@ -105,33 +160,75 @@ HƯỚNG DẪN CHO TIẾNG VIỆT:
 - Dùng khẩu ngữ tự nhiên: oke, ngon, tởm, đỉnh, toang...
 - TRÁNH: dịch kiểu sách giáo khoa, dùng quá nhiều Hán Việt, thêm thắt dài dòng{style_text}
 
-Input texts (JSON array - mỗi item là 1 bubble):
-{json.dumps(texts, ensure_ascii=False)}
+Input texts (JSON object - key là ID cố định của bubble, value là text):
+{json.dumps({str(index): text for index, text in enumerate(texts)}, ensure_ascii=False)}
 
-IMPORTANT: Trả về ĐÚNG JSON array với bản dịch theo THỨ TỰ GIỐNG HỆT.
-Format: ["bản dịch 1", "bản dịch 2", ...]
-
-After translating, also identify any NEW character names or important terms.
-Add them at the end in this format:
-[TERMS]
-original1 → translated1
-original2 → translated2
-[/TERMS]"""
+IMPORTANT: Trả về ĐÚNG một JSON object. Giữ nguyên chính xác mọi key ID, không đổi hoặc bỏ sót key.
+Nếu có tên nhân vật hoặc thuật ngữ mới, đặt chúng trong object "terms"; không viết gì ngoài JSON.
+Format: {{"translations":{{"0":"bản dịch 1","1":"bản dịch 2"}},"terms":{{"tên gốc":"tên dịch"}}}}"""
 
 
-def _parse_json_response(result_text, context_memory=None):
+def _parse_json_response(result_text, context_memory=None, expected_count=None):
     """Parse the translation JSON from model response."""
-    import re
     if context_memory:
         context_memory.parse_extracted_terms(result_text)
     result_text = re.sub(r'\[TERMS\].*?\[/TERMS\]', '', result_text, flags=re.DOTALL).strip()
-    if result_text.startswith("```json"):
-        result_text = result_text[7:]
-    if result_text.startswith("```"):
-        result_text = result_text[3:]
-    if result_text.endswith("```"):
-        result_text = result_text[:-3]
-    return json.loads(result_text.strip())
+    object_start = result_text.find("{")
+    array_start = result_text.find("[")
+    starts = [index for index in (object_start, array_start) if index >= 0]
+    if not starts:
+        raise ValueError("Translation response did not contain JSON")
+    parsed, _ = json.JSONDecoder().raw_decode(result_text[min(starts):])
+    if context_memory and isinstance(parsed, dict):
+        terms = parsed.get("terms")
+        if isinstance(terms, dict):
+            for original, translated in terms.items():
+                if isinstance(original, str) and isinstance(translated, str):
+                    if original.strip() and translated.strip():
+                        context_memory.add_term(
+                            original.strip(), translated.strip(), is_name=True
+                        )
+    items = parsed.get("translations") if isinstance(parsed, dict) else parsed
+    if isinstance(items, dict):
+        if expected_count is None:
+            raise ValueError("Expected translation count is required for ID-based responses")
+        translations = [None] * expected_count
+        for raw_identifier, value in items.items():
+            identifier = str(raw_identifier)
+            if not identifier.isdigit():
+                continue
+            index = int(identifier)
+            if 0 <= index < expected_count and isinstance(value, str):
+                translations[index] = value
+        return translations, True
+
+    if not isinstance(items, list):
+        raise ValueError("Translation response must contain a translations object or array")
+
+    if items and all(isinstance(item, dict) for item in items):
+        if expected_count is None:
+            raise ValueError("Expected translation count is required for ID-based responses")
+        translations = [None] * expected_count
+        duplicate_ids = set()
+        for item in items:
+            identifier = item.get("id")
+            if isinstance(identifier, str) and identifier.isdigit():
+                identifier = int(identifier)
+            if not isinstance(identifier, int) or not 0 <= identifier < expected_count:
+                continue
+            if translations[identifier] is not None:
+                duplicate_ids.add(identifier)
+                continue
+            value = item.get("text", item.get("translation"))
+            if isinstance(value, str):
+                translations[identifier] = value
+        for identifier in duplicate_ids:
+            translations[identifier] = None
+        return translations, True
+
+    if not all(isinstance(item, str) for item in items):
+        raise ValueError("Translation array must contain strings or ID-based objects")
+    return items, expected_count is None or len(items) == expected_count
 
 
 def _estimate_text_tokens(text: str) -> int:
@@ -264,14 +361,45 @@ class GeminiTranslator:
         else:
             self._models = list(GEMINI_MODELS)
         self.max_retries = MAX_RETRIES
+        self._request_lock = threading.Lock()
+        self._last_request_started = 0.0
         self.allow_model_fallback = False
+        self.usage_callback = None  # called as callback(ok=, tokens=, rate_limited=, error=) per API request
         self._current_model_idx = 0
         self._init_model()
+
+    def _report_usage(self, **event):
+        callback = getattr(self, "usage_callback", None)
+        if callback is None:
+            return
+        try:
+            callback(**event)
+        except Exception:  # noqa: BLE001 - statistics must never break a request
+            pass
+
+    @staticmethod
+    def _response_tokens(response):
+        metadata = getattr(response, "usage_metadata", None)
+        try:
+            return int(getattr(metadata, "total_token_count", 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def generate_text(self, prompt):
+        """One unpaced request (callers pace themselves); returns the response text."""
+        try:
+            response = self.model.generate_content(prompt)
+        except Exception as exc:
+            self._report_usage(ok=False, rate_limited=is_rate_limit_error(exc), error=str(exc))
+            raise
+        self._report_usage(tokens=self._response_tokens(response))
+        return getattr(response, "text", "") or ""
 
     def _init_model(self):
         name = self._models[self._current_model_idx]
         self.model = self._genai.GenerativeModel(name)
         self.model_name = name
+        self.min_request_interval = request_interval_for_model(name)
 
     def _try_next_model(self):
         """Switch to next fallback model. Returns True if there is one."""
@@ -281,6 +409,19 @@ class GeminiTranslator:
             print(f"Switched to fallback model: {self.model_name}")
             return True
         return False
+
+    def _wait_for_request_slot(self):
+        """Keep request start times far enough apart to avoid short RPM bursts."""
+        with self._request_lock:
+            elapsed = time.monotonic() - self._last_request_started
+            wait_seconds = self.min_request_interval - elapsed
+            if self._last_request_started and wait_seconds > 0:
+                print(
+                    f"[AI Translate] RPM pacing: wait {wait_seconds:.1f}s",
+                    flush=True,
+                )
+                time.sleep(wait_seconds)
+            self._last_request_started = time.monotonic()
 
     def translate_batch(
         self,
@@ -320,31 +461,25 @@ class GeminiTranslator:
         result = self._try_model(prompt, texts, context_memory)
         if result is not None:
             return result
-
-        if not self.allow_model_fallback:
-            raise QuotaExceededError(f"Quota exceeded for {self.model_name}.")
-
-        # Try fallback models only when explicitly enabled
-        while True:
-            if not self._try_next_model():
-                raise QuotaExceededError(
-                    f"Tất cả model Gemini đều hết quota! "
-                    f"(Đã thử: {', '.join(self._models)})\n"
-                    f"Hãy chờ quota reset hoặc dùng OpenAI Compatible provider."
-                )
-            result = self._try_model(prompt, texts, context_memory)
-            if result is not None:
-                return result
+        raise QuotaExceededError(f"Quota exceeded for {self.model_name}.")
 
     def _try_model(self, prompt, texts, context_memory):
         """Try translating with current model. Returns translations or None if quota exceeded."""
-        for attempt in range(self.max_retries):
+        attempt = 0
+        while attempt < self.max_retries:
             try:
+                self._wait_for_request_slot()
                 response = self.model.generate_content(prompt)
+                self._report_usage(tokens=self._response_tokens(response))
                 result_text = response.text.strip()
-                translations = _parse_json_response(result_text, context_memory)
-                if len(translations) != len(texts):
-                    raise PartialTranslationsError(len(texts), len(translations), translations)
+                translations, aligned = _parse_json_response(
+                    result_text, context_memory, len(texts)
+                )
+                actual = sum(isinstance(item, str) for item in translations)
+                if actual != len(texts):
+                    raise PartialTranslationsError(
+                        len(texts), actual, translations, aligned=aligned
+                    )
                 print(f"Translation OK with model: {self.model_name}")
                 return translations
             except PartialTranslationsError:
@@ -354,10 +489,12 @@ class GeminiTranslator:
                 error_str = str(e)
                 print(f"{self.model_name} attempt {attempt + 1}/{self.max_retries} failed: {e}")
                 if "429" in error_str or "quota" in error_str.lower() or "resource" in error_str.lower():
-                    print(f"Quota exceeded for {self.model_name}, trying fallback...")
-                    return None  # signal to try next model
-                if attempt < self.max_retries - 1:
-                    delay = RETRY_DELAY_BASE * (2 ** attempt)
+                    self._report_usage(ok=False, rate_limited=True, error=error_str)
+                    print(f"[AI Translate] Rate limit/quota reached; stop translation.", flush=True)
+                    return None
+                attempt += 1
+                if attempt < self.max_retries:
+                    delay = RETRY_DELAY_BASE * (2 ** (attempt - 1))
                     print(f"Retrying in {delay}s...")
                     time.sleep(delay)
         # All retries failed (non-quota error)
@@ -389,7 +526,17 @@ class OpenAICompatibleTranslator:
         self.model_name = model_name
         self.custom_prompt = custom_prompt or STYLE_PRESETS.get(style, "")
         self.max_retries = MAX_RETRIES
+        self.usage_callback = None  # called as callback(ok=, tokens=, rate_limited=, error=) per API request
         # Validate connection lazily on first call
+
+    def _report_usage(self, **event):
+        callback = getattr(self, "usage_callback", None)
+        if callback is None:
+            return
+        try:
+            callback(**event)
+        except Exception:  # noqa: BLE001 - statistics must never break a request
+            pass
 
     def _get_client(self):
         from openai import OpenAI
@@ -476,10 +623,16 @@ class OpenAICompatibleTranslator:
                     ],
                     temperature=0.3,
                 )
+                self._report_usage(tokens=getattr(getattr(response, "usage", None), "total_tokens", 0) or 0)
                 result_text = response.choices[0].message.content.strip()
-                translations = _parse_json_response(result_text, context_memory)
-                if len(translations) != len(texts):
-                    raise PartialTranslationsError(len(texts), len(translations), translations)
+                translations, aligned = _parse_json_response(
+                    result_text, context_memory, len(texts)
+                )
+                actual = sum(isinstance(item, str) for item in translations)
+                if actual != len(texts):
+                    raise PartialTranslationsError(
+                        len(texts), actual, translations, aligned=aligned
+                    )
                 print(f"Translation OK with {self.model_name} via {self.base_url}")
                 return translations
             except PartialTranslationsError:
@@ -488,6 +641,7 @@ class OpenAICompatibleTranslator:
             except Exception as e:
                 err_text = str(e)
                 print(f"OpenAI-compatible attempt {attempt + 1}/{self.max_retries} failed: {e}")
+                self._report_usage(ok=False, rate_limited=is_rate_limit_error(e), error=err_text)
 
                 lowered = err_text.lower()
                 model_not_found = (

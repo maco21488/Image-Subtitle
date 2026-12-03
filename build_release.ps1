@@ -5,59 +5,42 @@ param(
     [string]$MainExeName = "MangaEditor.exe"
 )
 
+# Builds the Manga Editor as a PyInstaller folder (MangaEditor.exe + libraries) and zips it into release\.
 $ErrorActionPreference = "Stop"
+Set-Location -LiteralPath $PSScriptRoot
 
-function Write-Step {
-    param([string]$Message)
-    Write-Host "[build-release] $Message" -ForegroundColor Cyan
-}
+function Write-Step([string]$Message) { Write-Host "[editor-release] $Message" -ForegroundColor Cyan }
 
-if (-not (Test-Path -LiteralPath $SpecFile)) {
-    throw "Spec file not found: $SpecFile"
-}
+if (-not (Test-Path -LiteralPath $SpecFile)) { throw "Spec file not found: $SpecFile" }
+$name = [System.IO.Path]::GetFileNameWithoutExtension($MainExeName)
 
 if ($Clean) {
-    Write-Step "Cleaning previous build artifacts"
-    if (Test-Path -LiteralPath "build") { Remove-Item -LiteralPath "build" -Recurse -Force }
-    if (Test-Path -LiteralPath "dist") { Remove-Item -LiteralPath "dist" -Recurse -Force }
-}
-
-Write-Step "Running PyInstaller with $SpecFile"
-pyinstaller $SpecFile
-
-$distFolder = Join-Path (Get-Location) "dist"
-if (-not (Test-Path -LiteralPath $distFolder)) {
-    throw "dist folder not found after build"
-}
-
-$targetFolder = $null
-$candidates = Get-ChildItem -LiteralPath $distFolder -Directory
-foreach ($dir in $candidates) {
-    $exePath = Join-Path $dir.FullName $MainExeName
-    if (Test-Path -LiteralPath $exePath) {
-        $targetFolder = $dir.FullName
-        break
+    Write-Step "Cleaning previous $name build output"
+    foreach ($path in "build\$name", "dist\$name") {
+        if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Recurse -Force }
     }
 }
 
-if (-not $targetFolder) {
-    throw "Could not find output folder containing $MainExeName under dist"
+Write-Step "Running PyInstaller with $SpecFile"
+$ErrorActionPreference = "Continue"  # PyInstaller logs to stderr, which "Stop" would treat as a failure
+py -m PyInstaller $SpecFile --noconfirm
+$exitCode = $LASTEXITCODE
+$ErrorActionPreference = "Stop"
+if ($exitCode -ne 0) { throw "PyInstaller failed with exit code $exitCode" }
+
+$targetFolder = Join-Path $PSScriptRoot "dist\$name"
+if (-not (Test-Path -LiteralPath (Join-Path $targetFolder $MainExeName))) {
+    throw "dist\$name\$MainExeName was not produced"
 }
 
-$releaseDir = Join-Path (Get-Location) "release"
-if (-not (Test-Path -LiteralPath $releaseDir)) {
-    New-Item -ItemType Directory -Path $releaseDir | Out-Null
-}
-
-$zipName = "MangaEditor-win64-$Version.zip"
-$zipPath = Join-Path $releaseDir $zipName
-if (Test-Path -LiteralPath $zipPath) {
-    Remove-Item -LiteralPath $zipPath -Force
-}
+$releaseDir = Join-Path $PSScriptRoot "release"
+New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
+$zipPath = Join-Path $releaseDir "$name-win64-$Version.zip"
+if (Test-Path -LiteralPath $zipPath) { Remove-Item -LiteralPath $zipPath -Force }
 
 Write-Step "Compressing $targetFolder -> $zipPath"
 Compress-Archive -Path (Join-Path $targetFolder "*") -DestinationPath $zipPath
 
-Write-Step "Build completed"
+$size = (Get-ChildItem -LiteralPath $targetFolder -Recurse -File | Measure-Object Length -Sum).Sum / 1MB
+Write-Host ("Folder: {0} ({1:N0} MB)" -f $targetFolder, $size) -ForegroundColor Green
 Write-Host "Release archive: $zipPath" -ForegroundColor Green
-Write-Host "Next: upload this file to GitHub Releases" -ForegroundColor Yellow

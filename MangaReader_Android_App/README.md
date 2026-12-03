@@ -41,13 +41,30 @@ app\build\outputs\apk\release\
 - On Android, allow installation from unknown sources.
 - Open the APK and install.
 
+## Library
+
+- The app opens on the **Thư viện** (library) screen: every archive you have read, newest first, with its cover, the page you stopped at, and when you last read it.
+- Tap a book to continue from the saved page. The reading mode is remembered per book: **Webtoon** (continuous scroll), **Comic →** (page by page, left to right) or **← Manga** (page by page, right to left).
+- In Comic, swipe right-to-left or tap the right edge of the screen for the next page; do the opposite to go back. Manga is the mirror image: swipe left-to-right or tap the left edge for the next page.
+- Add a book with **Mở file nén** (CBZ, CBR, ZIP, RAR). It is added to the library the first time it opens.
+- Tap the **✕** on a card, then tap **Xoá?**, to remove a book from the library. This does not delete the file.
+- In the reader, **Thư viện** in the toolbar (or the Android Back button) returns to the library; Back from the library exits the app.
+- Only archives are kept in the library. Books opened from a plain folder via **Mở dự án** are not listed.
+- If a book can no longer be opened (file moved or access lost), the library shows a message; open it again with **Mở file nén**.
+
 ## Reading archives
 
-- Tap **Mở file nén** to select a CBZ, CBR, ZIP or RAR file, then grant access to its containing folder. This second permission lets the reader find a translation JSON alongside the archive and reopen the book next time.
-- Alternatively, tap **Mở dự án**, select a folder, then select an archive in that folder or choose **Đọc thư mục** for loose images.
-- A JSON inside the archive takes precedence over a JSON next to it. Without a JSON, images are displayed in numeric filename order.
-- The last book and page are restored at startup while the folder permission remains available. The current page and its neighbors appear first; other images fill in progressively.
-- Edited JSON from an archive is saved next to the archive, not written back into the archive.
+- A JSON inside the archive takes precedence over a JSON next to it, unless you chose or saved a JSON yourself (**Tải JSON** / **Lưu**), which is remembered per book. Without a JSON, images are displayed in numeric filename order.
+- The current page and its neighbors appear first; other images fill in progressively.
+- **Lưu** never writes into the archive. A project opened from a JSON (or with none yet) is saved as `tên-file-nén.mgt` beside the archive (or in the granted folder) and used from then on; the next saves rewrite only that `.mgt`'s `project.json`. Beside-the-archive needs all-files access or a granted folder; otherwise saving fails with a message.
+- A JSON you chose with **Tải JSON** is remembered per book until the first **Lưu**, which turns it into the book's `.mgt`.
+
+## MangaText (.mgt) projects
+
+- A `.mgt` is the editor's default project file: a zip with `project.json` and the inpaint layers (`inpaint/<page>.webp`, lossless WebP; older files use `.png`). The layers are drawn between the page image and the masks/text, and hidden in the original view like them.
+- Open one with **Tải JSON**, or put `tên-file-nén.mgt` beside the archive (it is used automatically and wins over any JSON inside the archive). Plain `.json` projects keep working unchanged.
+- **Lưu** on a project opened from a `.mgt` rewrites only its `project.json` inside that `.mgt`; the layers are copied untouched.
+- The layer is stretched over the page, so a page with another resolution than the one used for inpainting still lines up.
 
 ## Notes
 

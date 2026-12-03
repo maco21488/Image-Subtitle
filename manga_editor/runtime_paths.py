@@ -16,6 +16,10 @@ def _setup_cuda_dependencies() -> bool:
 
 
 def _project_root() -> Path:
+    # The portable release keeps models/fonts in a per-user folder that survives app updates.
+    override = os.environ.get("MANGA_EDITOR_HOME")
+    if override:
+        return Path(override)
     if getattr(sys, "frozen", False):
         local_appdata = os.environ.get("LOCALAPPDATA")
         if local_appdata:

@@ -6,12 +6,14 @@
     <meta name="theme-color" content="#0f172a" />
     <title>MangaReader Android</title>
     <link rel="stylesheet" href="./style.css" />
+    <link rel="stylesheet" href="./fonts.css" />
   </head>
   <body>
     <div id="app">
       <div id="toolbar" class="toolbar-overlay">
         <header class="topbar">
           <div class="toolbar-primary">
+            <button id="libraryBtn" class="action-btn" type="button">Thư viện</button>
             <button id="openFolderBtn" class="action-btn primary">Mở dự án</button>
             <button id="openArchiveBtn" class="action-btn" type="button">Mở file nén</button>
             <button id="loadJsonBtn" class="action-btn" type="button">Tải JSON</button>
@@ -39,8 +41,9 @@
 
         <div class="layout-bar">
           <div class="layout-group" aria-label="Reading mode">
-            <button class="layout-btn active" data-reading-mode="webtoon" type="button">Webtoon</button>
-            <button class="layout-btn" data-reading-mode="manga" type="button">Từng trang</button>
+            <button class="layout-btn active" data-reading-mode="webtoon" type="button" title="Cuộn dọc liên tục">Webtoon</button>
+            <button class="layout-btn" data-reading-mode="comic" type="button" title="Từng trang, đọc từ trái sang phải">Comic →</button>
+            <button class="layout-btn" data-reading-mode="manga" type="button" title="Từng trang, đọc từ phải sang trái">← Manga</button>
           </div>
           <div class="layout-group" aria-label="Rotation lock">
             <button id="rotationLockBtn" class="layout-btn" type="button">🔓 Xoay tự do</button>
@@ -57,6 +60,19 @@
       </div>
 
       <main id="pageContainer" class="page-container" aria-live="polite"></main>
+
+      <section id="library" class="library hidden" aria-label="Thư viện">
+        <header class="library-header">
+          <h1>Thư viện</h1>
+          <div class="library-actions">
+            <button id="libraryOpenArchiveBtn" class="action-btn primary" type="button">Mở file nén</button>
+            <button id="libraryOpenFolderBtn" class="action-btn" type="button">Mở thư mục</button>
+            <button id="libraryCloseBtn" class="action-btn" type="button" hidden>Quay lại truyện</button>
+          </div>
+        </header>
+        <div id="libraryMessage" class="library-message"></div>
+        <div id="libraryGrid" class="library-grid"></div>
+      </section>
     </div>
 
     <input id="folderPicker" type="file" webkitdirectory directory multiple hidden />
@@ -87,7 +103,13 @@
 
           <div class="two-col">
             <label>Font family<input id="blockFontInput" type="text" /></label>
-            <label>Cỡ chữ<input id="blockSizeInput" type="number" min="6" max="120" /></label>
+            <label><span id="blockSizeLabel">Cỡ chữ</span>
+              <div class="stepper">
+                <button type="button" class="step-btn" data-step-target="blockSizeInput" data-step="-1" aria-label="Giảm cỡ chữ">−</button>
+                <input id="blockSizeInput" type="number" min="1" max="120" inputmode="numeric" />
+                <button type="button" class="step-btn" data-step-target="blockSizeInput" data-step="1" aria-label="Tăng cỡ chữ">+</button>
+              </div>
+            </label>
           </div>
 
           <div class="three-col">
@@ -104,7 +126,13 @@
                 <option value="2">Chỉ trong mask</option>
               </select>
             </label>
-            <label>Độ dày viền<input id="blockOutlineSizeInput" type="number" min="0" max="60" /></label>
+            <label>Độ dày viền
+              <div class="stepper">
+                <button type="button" class="step-btn" data-step-target="blockOutlineSizeInput" data-step="-1" aria-label="Giảm độ dày viền">−</button>
+                <input id="blockOutlineSizeInput" type="number" min="0" max="60" inputmode="numeric" />
+                <button type="button" class="step-btn" data-step-target="blockOutlineSizeInput" data-step="1" aria-label="Tăng độ dày viền">+</button>
+              </div>
+            </label>
           </div>
 
           <div class="check-row">
@@ -162,6 +190,7 @@
     </div>
 
     <script src="./text-render.js"></script>
+    <script src="./layer-render.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>
