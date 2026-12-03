@@ -1,15 +1,15 @@
 # Hướng dẫn build release
 
-Project có hai ứng dụng độc lập, mỗi ứng dụng build thành `.exe` bằng PyInstaller:
+Project có hai ứng dụng độc lập, mỗi ứng dụng có một `MangaEditor.exe` / `MangaReader.exe` để người dùng chạy:
 
-| Ứng dụng | Điểm vào | Spec | Script | Kết quả |
+| Ứng dụng | Điểm vào | Cách đóng gói | Script | Kết quả |
 |---|---|---|---|---|
-| Manga Editor | `run.py` | `MangaEditor.spec` (dạng thư mục, loại `torch`) | `build_release.ps1` | `dist/MangaEditor/MangaEditor.exe` và `release/MangaEditor-win64-<version>.zip` (xem lưu ý: cần PyTorch sẵn, không chạy độc lập) |
-| Manga Reader | `MangaReader.py` | `MangaReader.spec` (một file) | `build_reader_release.ps1` | `dist/MangaReader.exe` và `release/MangaReader-win64-<version>.zip` |
+| Manga Editor | `run.py` | `MangaEditor.exe` nhỏ (launcher, `MangaEditorLauncher.spec`) cạnh thư mục `app/`; lần chạy đầu tự tải Python + PyTorch + thư viện AI vào `%LOCALAPPDATA%\MangaEditor` | `build_portable_release.ps1` | `release/MangaEditor-portable-<version>.zip` (~7 MB) |
+| Manga Reader | `MangaReader.py` | Một file `.exe` độc lập (`MangaReader.spec`) | `build_reader_release.ps1` | `dist/MangaReader.exe` và `release/MangaReader-win64-<version>.zip` (~51 MB) |
 
-**Lưu ý về Editor:** `MangaEditor.spec` loại `torch` nên `MangaEditor.exe` dạng thư mục *không tự cài được PyTorch*. Trên máy không có PyTorch trong bản đóng gói, nó hiện hộp thoại "Thiếu PyTorch/CUDA" rồi thoát (đã kiểm tra khi build v0.3.0). Bản Editor dùng được cho người dùng cuối là **bản portable** (mục 4), tự tải Python và PyTorch ở lần chạy đầu. Bản `.exe` thư mục chỉ dùng khi thử nghiệm hoặc khi bạn tự đưa PyTorch vào `spec` (mục 3). Bản Reader là `.exe` độc lập hoàn chỉnh.
+**Vì sao Editor không đóng gói thành một `.exe` PyInstaller đầy đủ:** PyTorch không thể nằm trong gói (quá nặng, thêm vào sẽ vượt giới hạn 2 GB mỗi file của GitHub Releases) và ứng dụng đóng gói không tự `pip install` được. Vì vậy `MangaEditor.exe` chỉ là launcher (chỉ dùng thư viện chuẩn của Python): nó cài Python 3.12 cùng các gói trong `requirements.txt` vào `%LOCALAPPDATA%\MangaEditor` (bằng `bootstrap.ps1`), rồi mở Editor từ mã nguồn trong `app/` bằng Python đó. Bản dựng sẵn `MangaEditor.bat` làm cùng việc và được giữ làm phương án dự phòng.
 
-Editor còn một cách phát hành khác là bản portable (chỉ mã nguồn, tự tải Python và thư viện ở lần chạy đầu), xem mục 4.
+Cách đóng gói `.exe` đầy đủ cũ (`MangaEditor.spec` + `build_release.ps1`) vẫn còn ở mục 3 nhưng không dùng được: nó loại `torch` nên hiện hộp thoại "Thiếu PyTorch/CUDA" rồi thoát.
 
 Tất cả lệnh chạy trong PowerShell, tại thư mục gốc của project (`d:\Python\Image Subtitle`).
 
@@ -43,22 +43,46 @@ Tất cả lệnh chạy trong PowerShell, tại thư mục gốc của project 
 
 ## 2. Build cả hai bản
 
-Mỗi script chỉ xoá bản build của chính nó nên các bản không đè nhau. Reader và Editor portable build trong vài giây đến vài phút; Editor `.exe` thư mục mất khoảng 10 phút build cộng 40 phút nén.
+Mỗi script chỉ xoá bản build của chính nó nên các bản không đè nhau. Cả hai build trong vài chục giây.
 
 ```powershell
 $version = 'v0.3.0'
 Get-Process MangaReader, MangaEditor -ErrorAction SilentlyContinue | Stop-Process -Force
 ./build_reader_release.ps1 -Version $version -Clean    # Reader: dist/MangaReader.exe + zip (~51 MB)
-./build_portable_release.ps1 -Version $version         # Editor portable: zip < 1 MB (bản người dùng dùng)
-./build_release.ps1 -Version $version -Clean           # Editor .exe thư mục (tuỳ chọn, ~3,7 GB, zip ~1,9 GB)
+./build_portable_release.ps1 -Version $version         # Editor: MangaEditor.exe launcher + app/ + zip (~7 MB)
 Get-ChildItem release | Where-Object Name -like "*$version*"
 ```
 
-Chạy các lệnh trên trong terminal PowerShell thật (không qua công cụ tự động); `Compress-Archive` của PowerShell 5.1 chạy rất lâu với thư mục Editor và không in gì cho đến khi xong. Script dừng với lỗi nếu PyInstaller trả mã khác 0 hoặc không thấy file exe.
+Script dừng với lỗi nếu PyInstaller trả mã khác 0 hoặc không thấy file exe.
 
 ## 3. Build từng bản
 
-### Manga Editor (`.exe` dạng thư mục, tuỳ chọn)
+### Manga Editor: launcher `MangaEditor.exe` + `app/` (bản người dùng)
+
+```powershell
+./build_portable_release.ps1 -Version v0.3.0
+```
+
+Script làm theo thứ tự: build launcher bằng PyInstaller, dựng `release/MangaEditor/`, nén thành `release/MangaEditor-portable-v0.3.0.zip` (~7 MB). Bước build launcher:
+
+```powershell
+py -m PyInstaller MangaEditorLauncher.spec --noconfirm --distpath build\launcher-dist --workpath build\launcher
+```
+
+Gói chứa:
+
+- `MangaEditor.exe` (launcher, mã trong `portable/launcher.py`, icon `MangaEditor.ico`), `bootstrap.ps1`, `MangaEditor.bat` (dự phòng), `README_run.txt`
+- `app/`: `run.py`, `requirements.txt`, `bootstrap_deps.py`, file `VERSION`, toàn bộ `manga_editor/*.py`, mã `comic-text-detector` (không kèm file trọng số)
+
+Launcher chạy như sau:
+
+1. Cần `app/` nằm cạnh `MangaEditor.exe`, nếu thiếu thì báo lỗi (người dùng phải giải nén cả zip).
+2. Lần đầu, hoặc khi `app/requirements.txt` khác `%LOCALAPPDATA%\MangaEditor\requirements.installed.txt`: chạy `bootstrap.ps1` (tải Python 3.12 embeddable, pip, PyTorch và các gói OCR/dịch; vài GB, 10-20 phút) trong cửa sổ console.
+3. Mở Editor bằng `%LOCALAPPDATA%\MangaEditor\python\pythonw.exe app\run.py` với `MANGA_EDITOR_HOME` và `MANGA_SKIP_CUDA_SETUP=1`, rồi launcher thoát. Từ lần sau console bị ẩn và Editor mở ngay.
+
+Nếu thêm file `.py` ở ngoài `manga_editor/` mà Editor cần, phải thêm bước copy vào `build_portable_release.ps1`, nếu không gói sẽ thiếu file.
+
+### Editor `.exe` đầy đủ (cũ, không dùng được, chỉ để tham khảo)
 
 ```powershell
 ./build_release.ps1 -Version v0.3.0 -Clean
@@ -194,30 +218,19 @@ $p = Start-Process dist\MangaReader.exe -PassThru; Start-Sleep 8
 Get-Process MangaReader | Stop-Process -Force
 ```
 
-## 4. Editor portable (tuỳ chọn)
+## 4. Không dùng nữa: build Editor `.exe` dạng thư mục
 
-```powershell
-./build_portable_release.ps1 -Version v0.3.0
-```
-
-Script dựng thư mục `release/MangaEditor/` rồi nén thành `release/MangaEditor-portable-v0.3.0.zip`. Gói chứa:
-
-- `MangaEditor.bat`, `bootstrap.ps1`, `README_run.txt` (từ thư mục `portable/`)
-- `app/`: `run.py`, `requirements.txt`, file `VERSION`, toàn bộ `manga_editor/*.py`, mã `comic-text-detector` (không kèm file trọng số)
-
-Người dùng giải nén và chạy `MangaEditor.bat`. Lần đầu chương trình tải Python 3.12, PyTorch và các gói OCR/dịch (vài GB, 10-20 phút) vào `%LOCALAPPDATA%\MangaEditor`; các lần sau chạy ngay. Gói nhỏ (dưới 1 MB) nhưng cần mạng ở lần đầu.
-
-Nếu thêm file `.py` ở ngoài `manga_editor/` mà Editor cần, phải thêm bước copy vào `build_portable_release.ps1`, nếu không gói sẽ thiếu file.
+Mục 3 ở trên ghi lại cách cũ `./build_release.ps1` để tham khảo. Đừng phát hành bản đó. File `dist/MangaEditor/` (~3,7 GB) và `release/MangaEditor-win64-*.zip` sinh ra từ lệnh này có thể xoá để lấy lại dung lượng đĩa.
 
 ## 5. Kiểm tra trên máy sạch
 
-- **Editor (portable):** giải nén zip, chạy `MangaEditor.bat`, chờ cài Python và PyTorch xong. Kiểm tra: mở ảnh/thư mục, OCR và mask, lưu/mở JSON, dịch và sửa text, Ctrl+cuộn để zoom. Bản `.exe` thư mục chỉ chạy được khi đã có PyTorch trong bản đóng gói.
+- **Editor:** giải nén cả zip, chạy `MangaEditor.exe`, chờ cài Python và PyTorch xong (cửa sổ console tự đóng, Editor mở). Kiểm tra: mở ảnh/thư mục, OCR và mask, lưu/mở JSON, dịch và sửa text, Ctrl+cuộn để zoom; đóng rồi mở lại để chắc lần sau không cài lại. Phần cài đặt lần đầu (tải Python và PyTorch) chưa được chạy thử trên máy sạch khi build v0.3.0.
 - **Reader:** chạy `MangaReader.exe`. Kiểm tra: mở thư mục ảnh và file CBZ/ZIP/RAR, mở JSON, chuyển chế độ đọc (webtoon / 1 trang / 2 trang), bật chế độ chỉnh sửa (chọn nhiều, resize, xoay, xoá, Ctrl+Z, bảng thuộc tính bên phải), lưu JSON.
 - Nếu Windows SmartScreen hiện cảnh báo, chọn "More info" rồi "Run anyway" (file chưa ký số).
 
 ## 6. Phát hành lên GitHub
 
-1. Commit và push mã nguồn, xem [GIT_PUSH_GUIDE.md](GIT_PUSH_GUIDE.md).
+1. Commit và push mã nguồn (`git add`, `git commit`, `git push origin master`).
 2. Tạo tag và push tag:
 
    ```powershell
@@ -227,7 +240,7 @@ Nếu thêm file `.py` ở ngoài `manga_editor/` mà Editor cần, phải thêm
 
 3. Vào GitHub, mục Releases, chọn Draft a new release, chọn tag `v0.3.0`.
 4. Đặt tiêu đề (ví dụ `v0.3.0`), dán ghi chú từ `RELEASE_NOTES_TEMPLATE.md`.
-5. Kéo vào `MangaEditor-portable-v0.3.0.zip` và `MangaReader-win64-v0.3.0.zip` (thêm `MangaEditor-win64-v0.3.0.zip`, ~1,9 GB, chỉ khi đã đưa PyTorch vào bản đó), rồi Publish.
+5. Kéo vào `MangaEditor-portable-v0.3.0.zip` và `MangaReader-win64-v0.3.0.zip`, rồi Publish.
 
 Các thư mục `build/`, `dist/`, `release/` và mọi file `.zip` đã nằm trong `.gitignore`, vì vậy file build chỉ đưa lên GitHub qua mục Releases, không commit vào repo.
 
