@@ -16,6 +16,7 @@ dist/
 release/
 *.spec
 !MangaEditor.spec
+!MangaEditorLauncher.spec
 !MangaReader.spec
 *.egg-info/
 *.egg

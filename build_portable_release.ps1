@@ -2,8 +2,8 @@ param(
     [string]$Version = "v0.1.0"
 )
 
-# Stages release\MangaEditor with only the files the app needs; Python and the AI packages are
-# downloaded by MangaEditor.bat on first launch.
+# Stages release\MangaEditor with only the files the app needs; MangaEditor.exe downloads Python and the
+# AI packages on first launch.
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
 $stage = Join-Path $root "release\MangaEditor"
@@ -14,7 +14,19 @@ function Write-Step([string]$Message) { Write-Host "[portable-release] $Message"
 if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
 New-Item -ItemType Directory -Path $app | Out-Null
 
-Write-Step "Copying launcher"
+Write-Step "Building MangaEditor.exe launcher"
+$launcherDist = Join-Path $root "build\launcher-dist"
+$previous = $ErrorActionPreference
+$ErrorActionPreference = "Continue"  # PyInstaller logs to stderr, which "Stop" would treat as a failure
+py -m PyInstaller (Join-Path $root "MangaEditorLauncher.spec") --noconfirm --distpath $launcherDist --workpath (Join-Path $root "build\launcher")
+$exitCode = $LASTEXITCODE
+$ErrorActionPreference = $previous
+if ($exitCode -ne 0) { throw "PyInstaller failed with exit code $exitCode" }
+$launcherExe = Join-Path $launcherDist "MangaEditor.exe"
+if (-not (Test-Path -LiteralPath $launcherExe)) { throw "MangaEditor.exe launcher was not produced" }
+Copy-Item -LiteralPath $launcherExe -Destination $stage
+
+Write-Step "Copying launcher scripts"
 foreach ($name in "MangaEditor.bat", "bootstrap.ps1", "README_run.txt") {
     Copy-Item -LiteralPath (Join-Path $root "portable\$name") -Destination $stage
 }

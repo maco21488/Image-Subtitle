@@ -62,7 +62,7 @@ python run.py
 ```
 
 - Upload `release/MangaEditor-portable-vX.Y.Z.zip` to GitHub Releases.
-- End users extract the zip and run `MangaEditor.bat`. The first launch downloads Python and PyTorch/OCR packages into `%LOCALAPPDATA%\MangaEditor`.
+- End users extract the zip and run `MangaEditor.exe` (`MangaEditor.bat` is a fallback that does the same). The first launch downloads Python and PyTorch/OCR packages into `%LOCALAPPDATA%\MangaEditor`.
 - The older PyInstaller flow (`./build_release.ps1`) is still available but expects the AI packages to be bundled.
 
 - Recommended docs for release flow:

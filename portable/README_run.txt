@@ -1,7 +1,7 @@
 MANGA EDITOR
 ============
 
-Run MangaEditor.bat.
+Run MangaEditor.exe (MangaEditor.bat does the same and is kept as a fallback).
 
 The first launch downloads what is not packed in this folder:
   - Python 3.12 (about 10 MB)
