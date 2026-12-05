@@ -1,165 +1,16 @@
 import json
 import os
-import re
-import shutil
 import tempfile
 import zipfile
 from PyQt6.QtCore import QBuffer, QIODevice
 from PyQt6.QtGui import QPixmap
-from PyQt6.QtGui import QFontDatabase
 from .models import TextBlock
-from .builtin_fonts import register_builtin_fonts
 from .image_io import get_clean_layer, load_pixmap
-from .mgt_format import (
-    LAYER_DIR, LAYER_KEY, MGT_EXTENSION, MgtArchive, encode_layer, font_entry, layer_entry, library_fonts, write_mgt,
-)
+from .mgt_format import LAYER_DIR, LAYER_KEY, MGT_EXTENSION, MgtArchive, encode_layer, layer_entry, write_mgt
 from .media_import import ARCHIVE_EXTENSIONS, IMAGE_EXTENSIONS, PDF_EXTENSIONS
 
 
-FONT_EXTENSIONS = (".ttf", ".otf", ".ttc", ".fon")
-
-
-def _font_source_directories(custom_fonts_dir=None):
-    directories = []
-    if custom_fonts_dir:
-        directories.append(custom_fonts_dir)
-
-    bundled_fonts = os.path.join(os.path.dirname(os.path.dirname(__file__)), "resources", "fonts")
-    directories.append(bundled_fonts)
-
-    return [directory for directory in dict.fromkeys(directories) if os.path.isdir(directory)]
-
-
-def _copy_font_file(source_path, destination_dir, copied):
-    destination_path = os.path.join(destination_dir, os.path.basename(source_path))
-    if not os.path.exists(destination_path):
-        shutil.copy2(source_path, destination_path)
-    copied.append(destination_path)
-
-
-def _font_family_matches(registered_name, used_families):
-    """Match registry entries even when punctuation and style suffixes differ."""
-    family = registered_name.split("(", 1)[0].casefold().strip()
-    normalized_family = re.sub(r"[^a-z0-9]", "", family)
-    for suffix in ("normal", "regular"):
-        if normalized_family.endswith(suffix):
-            normalized_family = normalized_family[:-len(suffix)]
-            break
-
-    for used in used_families:
-        normalized_used = re.sub(r"[^a-z0-9]", "", used.casefold())
-        for suffix in ("normal", "regular"):
-            if normalized_used.endswith(suffix):
-                normalized_used = normalized_used[:-len(suffix)]
-                break
-        if normalized_family == normalized_used:
-            return True
-    return False
-
-
-def _copy_windows_fonts(used_families, destination_dir, copied):
-    """Copy matching installed fonts using the Windows registry file mapping."""
-    for source_path in _windows_font_files(used_families):
-        _copy_font_file(source_path, destination_dir, copied)
-
-
-def _is_default_windows_font(path, system_fonts_dir):
-    """Fonts in the Windows Fonts folder come with Windows; only per-user installs are the user's own."""
-    return os.path.normcase(os.path.dirname(os.path.abspath(path))) == os.path.normcase(os.path.abspath(system_fonts_dir))
-
-
-def _windows_font_files(used_families):
-    """Paths of installed fonts matching the families, from the Windows registry file mapping."""
-    found = []
-    if os.name != "nt":
-        return found
-    try:
-        import winreg
-
-        font_directories = [
-            os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts"),
-        ]
-        local_app_data = os.environ.get("LOCALAPPDATA")
-        if local_app_data:
-            font_directories.append(
-                os.path.join(local_app_data, "Microsoft", "Windows", "Fonts")
-            )
-        font_keys = (
-            (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
-            (winreg.HKEY_CURRENT_USER, r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Fonts"),
-        )
-        for hive, key_path in font_keys:
-            try:
-                fonts_key = winreg.OpenKey(hive, key_path)
-            except OSError:
-                continue
-            index = 0
-            while True:
-                try:
-                    font_name, font_file, _ = winreg.EnumValue(fonts_key, index)
-                except OSError:
-                    break
-                index += 1
-                if not _font_family_matches(font_name, used_families):
-                    continue
-                for filename in str(font_file).split(" & "):
-                    filename = filename.strip()
-                    source_paths = (
-                        [filename]
-                        if os.path.isabs(filename)
-                        else [os.path.join(directory, filename) for directory in font_directories]
-                    )
-                    source_path = next((path for path in source_paths if os.path.isfile(path)), None)
-                    if source_path and not _is_default_windows_font(source_path, font_directories[0]):
-                        found.append(source_path)
-    except OSError:
-        pass
-    return found
-
-
-def _used_font_families(blocks):
-    """Casefolded families the blocks use that a project must carry (built-in fonts ship with every app)."""
-    used = {
-        block.font_family.casefold().strip()
-        for block in blocks
-        if getattr(block, "font_family", "").strip()
-    }
-    return used - register_builtin_fonts()
-
-
-def find_used_font_files(blocks, custom_fonts_dir=None):
-    """Paths of the font files the blocks' font families come from, except fonts every app already has."""
-    used_families = _used_font_families(blocks)
-    if not used_families:
-        return []
-
-    found = []
-    for source_dir in _font_source_directories(custom_fonts_dir):
-        for name in os.listdir(source_dir):
-            if not name.lower().endswith(FONT_EXTENSIONS):
-                continue
-            source_path = os.path.join(source_dir, name)
-            font_id = QFontDatabase.addApplicationFont(source_path)
-            if font_id == -1:
-                continue
-            families = QFontDatabase.applicationFontFamilies(font_id)
-            if any(family.casefold() in used_families for family in families):
-                found.append(source_path)
-
-    found.extend(_windows_font_files(used_families))
-    return list(dict.fromkeys(found))
-
-
-def copy_used_fonts(json_path, blocks, custom_fonts_dir=None):
-    """Copy font files used by blocks next to a saved JSON project."""
-    copied = []
-    destination_dir = os.path.dirname(json_path)
-    for source_path in find_used_font_files(blocks, custom_fonts_dir):
-        _copy_font_file(source_path, destination_dir, copied)
-    return list(dict.fromkeys(copied))
-
-
-def save_project(image_path, blocks, custom_fonts_dir=None):
+def save_project(image_path, blocks):
     if not image_path:
         raise ValueError("Không có ảnh để lưu project")
     base_path = os.path.splitext(image_path)[0]
@@ -171,8 +22,7 @@ def save_project(image_path, blocks, custom_fonts_dir=None):
     }
     with open(json_path, "w", encoding="utf-8") as file:
         json.dump(metadata, file, ensure_ascii=False, indent=2)
-    copied_fonts = copy_used_fonts(json_path, blocks, custom_fonts_dir)
-    return json_path, None, copied_fonts
+    return json_path, None
 
 
 def load_project(path, target_size=None):
@@ -253,9 +103,7 @@ def is_combined_project(path):
         return False
 
 
-def export_combined_project(
-    image_paths, image_ocr_data, out_json_path, out_txt_path=None, custom_fonts_dir=None
-):
+def export_combined_project(image_paths, image_ocr_data, out_json_path, out_txt_path=None):
     """
     Merge all per-page data into one combined JSON (and a TXT only when `out_txt_path` is given).
 
@@ -283,8 +131,6 @@ def export_combined_project(
     }
     with open(out_json_path, "w", encoding="utf-8") as f:
         json.dump(combined, f, ensure_ascii=False, indent=2)
-    all_blocks = [block for blocks in image_ocr_data.values() for block in blocks]
-    copied_fonts = copy_used_fonts(out_json_path, all_blocks, custom_fonts_dir)
 
     if out_txt_path:
         with open(out_txt_path, "w", encoding="utf-8") as f:
@@ -297,7 +143,7 @@ def export_combined_project(
                         f.write(text + "\n")
                 f.write("\n")
 
-    return out_json_path, out_txt_path, copied_fonts
+    return out_json_path, out_txt_path
 
 
 def export_cbz(
@@ -306,9 +152,8 @@ def export_cbz(
     out_cbz_path,
     cover_image_path=None,
     cover_page_index=None,
-    custom_fonts_dir=None,
 ):
-    """Bundle page images, the combined JSON and used fonts into a CBZ archive.
+    """Bundle page images and the combined JSON into a CBZ archive; fonts are never included.
 
     The selected loaded page is moved to the first archive page. An external
     cover image is included as an additional first page with no OCR blocks.
@@ -368,9 +213,6 @@ def export_cbz(
         with open(staged_json, "w", encoding="utf-8") as file:
             json.dump(combined, file, ensure_ascii=False, indent=2)
 
-        all_blocks = [block for _, _, blocks in staged_pages for block in blocks]
-        copied_fonts = copy_used_fonts(staged_json, all_blocks, custom_fonts_dir)
-
         with zipfile.ZipFile(out_cbz_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
             for filename, source_path, _ in staged_pages:
                 if get_clean_layer(source_path) is not None:
@@ -382,10 +224,8 @@ def export_cbz(
                 else:
                     archive.write(source_path, arcname=filename)
             archive.write(staged_json, arcname=f"{base_name}.json")
-            for font_path in copied_fonts:
-                archive.write(font_path, arcname=f"fonts/{os.path.basename(font_path)}")
 
-    return out_cbz_path, list(dict.fromkeys(copied_fonts))
+    return out_cbz_path
 
 
 def match_combined_pages(pages, image_paths):
@@ -434,21 +274,7 @@ def load_mgt(path, image_paths):
     return blocks, entries, archive
 
 
-def fonts_to_pack(blocks, custom_fonts_dir=None):
-    """{entry: bytes} for a .mgt: installed fonts the blocks use plus used fonts that came from a .mgt; unused ones are left out."""
-    fonts = {}
-    for font_path in find_used_font_files(blocks, custom_fonts_dir):
-        with open(font_path, "rb") as handle:
-            fonts[font_entry(font_path)] = handle.read()
-    used_families = _used_font_families(blocks)
-    packed = set(fonts.values())
-    for entry, data in library_fonts(used_families).items():
-        if data not in packed:
-            fonts.setdefault(entry, data)
-    return fonts
-
-
-def export_mgt(image_paths, image_ocr_data, out_path, layers, custom_fonts_dir=None, progress=None, run=None):
+def export_mgt(image_paths, image_ocr_data, out_path, layers, progress=None, run=None):
     """Write the combined project and the page layers ({image_path: QImage}) into one .mgt zip.
 
     `progress(done, total, label)` is called per page; `run(fn)` executes the final zip write (pure Python, so a
@@ -477,15 +303,12 @@ def export_mgt(image_paths, image_ocr_data, out_path, layers, custom_fonts_dir=N
             page[LAYER_KEY] = entry
         pages.append(page)
 
-    all_blocks = [block for img_path in image_paths for block in image_ocr_data.get(img_path, [])]
-    fonts = fonts_to_pack(all_blocks, custom_fonts_dir)
-
     if progress:
         progress(len(image_paths), len(image_paths), "Đang ghi file...")
     project = {"type": "combined_project", "format": "mgt", "pages": pages}
-    write = lambda: write_mgt(out_path, project, layer_files, fonts)  # noqa: E731
+    write = lambda: write_mgt(out_path, project, layer_files)  # noqa: E731
     (run or (lambda fn: fn()))(write)
-    return out_path, [os.path.join(out_path, *entry.split("/")) for entry in fonts]
+    return out_path
 
 
 def encode_page_image(image, suffix):

@@ -13,13 +13,20 @@ const mangaNav = document.getElementById('mangaNav');
 const mangaPageLabel = document.getElementById('mangaPageLabel');
 const toolbar = document.getElementById('toolbar');
 const libraryEl = document.getElementById('library');
-const libraryGrid = document.getElementById('libraryGrid');
+const libraryTitle = document.getElementById('libraryTitle');
+const libraryHome = document.getElementById('libraryHome');
+const libraryList = document.getElementById('libraryList');
+const libraryListItems = document.getElementById('libraryListItems');
+const libraryFilter = document.getElementById('libraryFilter');
 const libraryMessage = document.getElementById('libraryMessage');
 const loadedFontFamilies = new Set();
+// The comic font the app ships; text whose own font is missing is drawn with it.
+const DEFAULT_FONT_FAMILY = 'HL-Comic1unicode';
 
 function resolveFontStack(fontFamily) {
   const name = String(fontFamily || 'sans-serif').replace(/"/g, '');
-  return `"${name}"`;
+  // A font nobody imported falls back to the shipped comic font, then to the default sans-serif.
+  return `"${name}", "${DEFAULT_FONT_FAMILY}", sans-serif`;
 }
 function normalizeFontKey(name) {
   return String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -36,7 +43,7 @@ function collectRequestedFontFamilies() {
 }
 // The HL fonts ship in fonts.css and stay unfetched until a page uses one (by block font or inside rich text).
 function loadBuiltinFonts() {
-  const wanted = new Set(collectRequestedFontFamilies().map(normalizeFontKey));
+  const wanted = new Set([DEFAULT_FONT_FAMILY, ...collectRequestedFontFamilies()].map(normalizeFontKey));
   const rich = normalizeFontKey(state.pages.map((page) => page.blocks.map((block) => JSON.stringify(block.html_text || '')).join('')).join(''));
   const pending = [];
   document.fonts.forEach((face) => {
@@ -652,6 +659,13 @@ function onNativeImage(name, url) {
 window.onNativeProject = onNativeProject;
 window.onNativeImage = onNativeImage;
 window.onNativeError = (message) => setStatus(message);
+window.onNativeNotice = (message) => setStatus(message);
+// Scans and cover generation report in bursts; redraw the library at most every 400 ms.
+let libraryRefreshTimer = null;
+window.onNativeLibraryChanged = () => {
+  clearTimeout(libraryRefreshTimer);
+  libraryRefreshTimer = setTimeout(() => { if (!libraryEl.classList.contains('hidden')) renderLibrary(); }, 400);
+};
 window.onNativeJson = (name, text) => {
   try {
     const data = JSON.parse(text);
@@ -945,8 +959,12 @@ function fitWidth(announce = true) {
   }
   if (announce) setStatus('Đã canh vừa chiều ngang.');
 }
+function requestFontImport() {
+  if (window.AndroidBridge?.pickFonts) window.AndroidBridge.pickFonts(); else setStatus('Chỉ nhập được font trong ứng dụng Android.');
+}
 function attachButtonEvents() {
   openFolderBtn.addEventListener('click', () => folderPicker.click());
+  document.getElementById('importFontBtn').addEventListener('click', requestFontImport);
   document.getElementById('openArchiveBtn').addEventListener('click', () => {
     if (window.AndroidBridge?.pickArchive) window.AndroidBridge.pickArchive();
     else setStatus('Chọn thư mục chứa file nén để mở truyện.');
@@ -1032,38 +1050,89 @@ function formatAgo(timestamp) {
   if (minutes < 1440) return `${Math.floor(minutes / 60)} giờ trước`;
   return `${Math.floor(minutes / 1440)} ngày trước`;
 }
-function buildLibraryCard(entry) {
+function formatSize(bytes) {
+  if (!bytes) return '';
+  const units = ['B', 'KB', 'MB', 'GB'];
+  let value = Number(bytes);
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) { value /= 1024; unit++; }
+  return `${value >= 100 || unit === 0 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`;
+}
+const HOME_SHELF_SIZE = 3;
+let libraryView = 'home';
+let libraryEntries = [];
+const bookTitle = (entry) => String(entry.name || '').replace(/\.(cbz|cbr|zip|rar)$/i, '');
+// An imported book has no progress until it is opened for the first time.
+function progressOf(entry) {
   const total = Number(entry.total) || 0;
+  const started = Number(entry.lastOpened) > 0;
   const page = Math.min(Number(entry.page) || 0, Math.max(total - 1, 0));
-  const card = document.createElement('div');
-  card.className = 'library-card';
-  const placeholder = () => { const empty = document.createElement('div'); empty.className = 'library-cover empty'; empty.textContent = '📖'; return empty; };
+  return { total, started, page, percent: started && total ? Math.round(((page + 1) / total) * 100) : 0 };
+}
+function libraryOrder() { return [...libraryEntries].sort((a, b) => naturalCompare(bookTitle(a), bookTitle(b))); }
+function recentOrder() { return libraryEntries.filter((entry) => Number(entry.lastOpened) > 0).sort((a, b) => b.lastOpened - a.lastOpened); }
+function openLibraryBook(entry) {
+  setStatus(`Đang mở ${bookTitle(entry)}...`);
+  window.AndroidBridge.openLibraryEntry(entry.id);
+}
+// Cover with its progress bar directly underneath, shared by shelf cards and list rows.
+function buildCoverBlock(entry) {
+  const block = document.createElement('div');
+  block.className = 'cover-block';
+  const placeholder = () => { const empty = document.createElement('div'); empty.className = 'book-cover empty'; empty.textContent = '📖'; return empty; };
   if (entry.cover) {
     const cover = document.createElement('img');
-    cover.className = 'library-cover';
+    cover.className = 'book-cover';
     cover.alt = '';
     cover.loading = 'lazy';
     cover.src = entry.cover;
     cover.onerror = () => cover.replaceWith(placeholder());
-    card.appendChild(cover);
+    block.appendChild(cover);
   } else {
-    card.appendChild(placeholder());
+    block.appendChild(placeholder());
   }
-  const info = document.createElement('div');
-  info.className = 'library-info';
-  const title = document.createElement('div');
-  title.className = 'library-title';
-  title.textContent = String(entry.name || '').replace(/\.(cbz|cbr|zip|rar)$/i, '');
   const bar = document.createElement('div');
-  bar.className = 'library-progress';
+  bar.className = 'book-progress';
   const fill = document.createElement('span');
-  fill.style.width = total ? `${Math.round(((page + 1) / total) * 100)}%` : '0%';
+  fill.style.width = `${progressOf(entry).percent}%`;
   bar.appendChild(fill);
+  block.appendChild(bar);
+  return block;
+}
+function buildHomeCard(entry) {
+  const progress = progressOf(entry);
+  const card = document.createElement('div');
+  card.className = 'book-card';
+  const title = document.createElement('div');
+  title.className = 'book-title';
+  title.textContent = bookTitle(entry);
   const meta = document.createElement('div');
-  meta.className = 'library-meta';
-  meta.textContent = `${total ? `Trang ${page + 1} / ${total}` : 'Chưa biết số trang'} · ${formatAgo(entry.lastOpened)}`;
-  info.append(title, bar, meta);
-  card.appendChild(info);
+  meta.className = 'book-meta';
+  meta.textContent = progress.started ? `${progress.percent}%` : 'Chưa đọc';
+  card.append(buildCoverBlock(entry), title, meta);
+  card.addEventListener('click', () => openLibraryBook(entry));
+  return card;
+}
+function buildListRow(entry) {
+  const progress = progressOf(entry);
+  const row = document.createElement('div');
+  row.className = 'book-row';
+  const info = document.createElement('div');
+  info.className = 'book-info';
+  const title = document.createElement('div');
+  title.className = 'book-title';
+  title.textContent = bookTitle(entry);
+  const path = document.createElement('div');
+  path.className = 'book-path';
+  path.textContent = entry.displayPath || entry.path || '';
+  const meta = document.createElement('div');
+  meta.className = 'book-meta';
+  const parts = [formatSize(entry.size)];
+  parts.push(progress.started ? `Trang ${progress.page + 1} / ${progress.total || '?'} (${progress.percent}%)` : 'Chưa đọc');
+  if (progress.started) parts.push(formatAgo(entry.lastOpened));
+  meta.textContent = parts.filter(Boolean).join(' · ');
+  info.append(title, path, meta);
+  row.append(buildCoverBlock(entry), info);
   const remove = document.createElement('button');
   remove.type = 'button';
   remove.className = 'library-remove';
@@ -1081,41 +1150,75 @@ function buildLibraryCard(entry) {
     window.AndroidBridge.removeLibraryEntry(entry.id);
     renderLibrary();
   });
-  card.appendChild(remove);
-  card.addEventListener('click', () => {
-    setStatus(`Đang mở ${title.textContent}...`);
-    window.AndroidBridge.openLibraryEntry(entry.id);
-  });
-  return card;
+  row.appendChild(remove);
+  row.addEventListener('click', () => openLibraryBook(entry));
+  return row;
 }
-function renderLibrary() {
-  let entries = [];
-  if (window.AndroidBridge?.getLibrary) {
-    try { entries = JSON.parse(window.AndroidBridge.getLibrary()); } catch (error) { console.error(error); }
+function fillShelf(kind, entries) {
+  const shelf = libraryHome.querySelector(`[data-shelf="${kind}"]`);
+  shelf.querySelector('.shelf-count').textContent = entries.length ? `(${entries.length})` : '';
+  shelf.querySelector('.shelf-more').hidden = !entries.length;
+  const row = shelf.querySelector('.shelf-row');
+  row.replaceChildren();
+  if (!entries.length) {
+    const empty = document.createElement('div');
+    empty.className = 'shelf-empty';
+    empty.textContent = kind === 'recent' ? 'Chưa đọc truyện nào.' : 'Thư viện trống. Bấm "+ Thư mục" để thêm cả thư mục truyện, hoặc "Mở file nén".';
+    row.appendChild(empty);
+    return;
   }
-  libraryGrid.replaceChildren();
+  entries.slice(0, HOME_SHELF_SIZE).forEach((entry) => row.appendChild(buildHomeCard(entry)));
+}
+function renderList() {
+  const query = libraryFilter.value.trim().toLowerCase();
+  const source = libraryView === 'recent' ? recentOrder() : libraryOrder();
+  const entries = query ? source.filter((entry) => bookTitle(entry).toLowerCase().includes(query)) : source;
+  libraryListItems.replaceChildren();
   if (!entries.length) {
     const empty = document.createElement('div');
     empty.className = 'library-empty';
-    empty.textContent = 'Thư viện trống. Bấm "Mở file nén" để thêm truyện đầu tiên.';
-    libraryGrid.appendChild(empty);
+    empty.textContent = query ? 'Không có truyện nào khớp.' : 'Chưa có truyện nào.';
+    libraryListItems.appendChild(empty);
     return;
   }
-  entries.forEach((entry) => libraryGrid.appendChild(buildLibraryCard(entry)));
+  entries.forEach((entry) => libraryListItems.appendChild(buildListRow(entry)));
+}
+function renderLibrary() {
+  libraryEntries = [];
+  if (window.AndroidBridge?.getLibrary) {
+    try { libraryEntries = JSON.parse(window.AndroidBridge.getLibrary()); } catch (error) { console.error(error); }
+  }
+  if (libraryView === 'home') {
+    fillShelf('library', libraryOrder());
+    fillShelf('recent', recentOrder());
+  } else {
+    renderList();
+  }
+}
+function setLibraryView(view) {
+  libraryView = view;
+  libraryTitle.textContent = { home: 'Home', library: 'Library', recent: 'Recent' }[view];
+  document.getElementById('libraryBackBtn').hidden = view === 'home';
+  libraryHome.hidden = view !== 'home';
+  libraryList.hidden = view === 'home';
+  libraryFilter.value = '';
+  libraryEl.scrollTop = 0;
+  renderLibrary();
 }
 function showLibrary() {
   flushReadingPosition();
   document.getElementById('libraryCloseBtn').hidden = !state.pages.length;
   libraryMessage.textContent = '';
-  renderLibrary();
+  setLibraryView('home');
   libraryEl.classList.remove('hidden');
 }
 function hideLibrary() { libraryEl.classList.add('hidden'); }
-// Called by the native back button: dialogs first, then reader to library, then let the app exit.
+// Called by the native back button: dialogs first, then a list back to Home, then reader to Home, then let the app exit.
 window.handleBack = () => {
   const openModal = [editModal, findModal, document.getElementById('archiveModal')].find((modal) => !modal.classList.contains('hidden'));
   if (openModal) { openModal.classList.add('hidden'); return true; }
   if (libraryEl.classList.contains('hidden')) { showLibrary(); return true; }
+  if (libraryView !== 'home') { setLibraryView('home'); return true; }
   return false;
 };
 // Tap changes a numeric field by one step; holding repeats, so sizes never need the keyboard.
@@ -1219,7 +1322,19 @@ function attachLibraryEvents() {
     if (window.AndroidBridge?.pickArchive) window.AndroidBridge.pickArchive(); else setStatus('Chỉ mở được file nén trong ứng dụng Android.');
   });
   document.getElementById('libraryOpenFolderBtn').addEventListener('click', () => folderPicker.click());
+  document.getElementById('libraryImportFontBtn').addEventListener('click', requestFontImport);
+  document.getElementById('libraryAddFolderBtn').addEventListener('click', () => {
+    if (window.AndroidBridge?.addLibraryFolder) window.AndroidBridge.addLibraryFolder(); else setStatus('Chỉ thêm được thư mục trong ứng dụng Android.');
+  });
+  document.getElementById('libraryRescanBtn').addEventListener('click', () => {
+    if (window.AndroidBridge?.rescanLibrary) window.AndroidBridge.rescanLibrary(); else setStatus('Chỉ quét được trong ứng dụng Android.');
+  });
+  document.getElementById('libraryBackBtn').addEventListener('click', () => setLibraryView('home'));
+  libraryHome.querySelectorAll('.shelf-head').forEach((head) => head.addEventListener('click', () => setLibraryView(head.parentElement.dataset.shelf)));
+  libraryFilter.addEventListener('input', renderList);
 }
 attachButtonEvents(); attachLibraryEvents(); attachStepperButtons(); attachMenuSwipe(); attachPageSwipe(); attachCanvasGestureHandlers(); applyLayoutClasses(); setStatus('Sẵn sàng. Mở thư mục manga để bắt đầu.');
 restoreDisplayMode();
 showLibrary();
+// Fonts the user imported earlier live in the app's storage; load them before any project asks for them.
+if (window.AndroidBridge?.loadUserFonts) window.AndroidBridge.loadUserFonts();

@@ -30,10 +30,11 @@ def main():
         file_name = name.replace(" ", "_")
         shutil.copy2(os.path.join(SOURCE, name), os.path.join(TARGET, file_name))
         style = "italic" if "italic" in name.lower() else "normal"
+        weight = "bold" if "bold" in name.lower() else "normal"
         for family in QFontDatabase.applicationFontFamilies(font_id):
             rules.append(
                 f'@font-face {{ font-family: "{family}"; src: url("fonts/{file_name}"); '
-                f"font-style: {style}; font-display: swap; }}"
+                f"font-style: {style}; font-weight: {weight}; font-display: swap; }}"
             )
     with open(os.path.join(ASSETS, "fonts.css"), "w", encoding="utf-8", newline="\n") as handle:
         handle.write("\n".join(rules) + "\n")

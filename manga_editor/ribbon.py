@@ -330,7 +330,7 @@ class RibbonWidget(QTabWidget):
         self.clean_erase_btn = tool_button(
             "eraser", "Tẩy vùng đã vẽ", checkable=True, shortcut="X", desc="Bật để cọ/pen xóa bớt vùng cần xoá",
         )
-        self.clean_erase_btn.clicked.connect(lambda checked=False: setattr(app, "mask_brush_erase", bool(checked)))
+        self.clean_erase_btn.clicked.connect(lambda checked=False: app.set_mask_erase(bool(checked)))
         self.clean_brush_spin = QSpinBox()
         self.clean_brush_spin.setRange(3, 200)
         self.clean_brush_spin.setValue(20)
@@ -440,7 +440,11 @@ class RibbonWidget(QTabWidget):
             big("pdf", "Text từ PDF", "Nhập text OCR từ PDF", app.import_pdf_text,
                 "Đọc text layer từ PDF và ghép vào textbox của project ảnh"),
         ))
-        return build_ribbon_page([ai_group, project_group])
+        font_group = RibbonGroup("Font", hbox(
+            big("font", "Nhập font", "Nhập font của bạn", app.import_fonts_action,
+                "Chép font vào thư mục font cá nhân và dùng ngay. Dự án chỉ lưu tên font, không chứa file font"),
+        ))
+        return build_ribbon_page([ai_group, project_group, font_group])
 
     # ── Tab: Trang chủ ────────────────────────────────────────────
     def _build_home_tab(self):
@@ -878,7 +882,11 @@ class RibbonWidget(QTabWidget):
             "save", "Tạo style…", self.create_style_from_selection, text="Tạo style",
             desc="Lưu định dạng của textbox đang chọn thành style mới (đặt tên, phím tắt, có áp dụng cỡ chữ hay không)",
         )
-        style_group = RibbonGroup("Style", vbox(hbox(self.style_preset_combo), hbox(btn_new_style)))
+        btn_auto_style = tool_button(
+            "auto_style", "Auto style…", lambda *_: self.app.show_auto_style_dialog(), text="Auto style",
+            desc="Tự chọn style theo loại bóng thoại (Narrate / Conversation / Scream) dựa trên hình dạng mask, cho trang này hoặc toàn bộ trang",
+        )
+        style_group = RibbonGroup("Style", vbox(hbox(self.style_preset_combo), hbox(btn_new_style, btn_auto_style)))
 
         arrange_group = self._build_arrange_group()
         self._build_panel_text_sections()
@@ -2231,11 +2239,18 @@ class RibbonWidget(QTabWidget):
         self.app.mask_brush_size = val
 
     def _on_brush_mode_toggled(self, checked):
-        self.app.mask_brush_erase = checked
-        self.brush_mode_btn.setIcon(icon("eraser" if checked else "brush", 18))
+        self.app.set_mask_erase(checked)
+
+    def sync_mask_erase(self, erasing):
+        """Show the erase state on both erase buttons (Mask tab and Clean tab) without re-triggering them."""
+        for btn in (self.brush_mode_btn, self.clean_erase_btn):
+            btn.blockSignals(True)
+            btn.setChecked(bool(erasing))
+            btn.blockSignals(False)
+        self.brush_mode_btn.setIcon(icon("eraser" if erasing else "brush", 18))
         set_tip(
             self.brush_mode_btn,
-            "Đang tẩy mask" if checked else "Chuyển cọ sang tẩy",
+            "Đang tẩy mask" if erasing else "Chuyển cọ sang tẩy",
             "X",
             "Nhấp để chuyển giữa vẽ và tẩy",
         )

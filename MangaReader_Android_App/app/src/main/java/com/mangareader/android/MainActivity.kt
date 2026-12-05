@@ -142,9 +142,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun addLibraryFolder() {
+            runOnUiThread { libraryFolderPicker.launch(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)) }
+        }
+
+        @JavascriptInterface
+        fun rescanLibrary() {
+            val trees = libraryFolders()
+            if (trees.isEmpty()) emit("onNativeNotice", "Chưa có thư mục nào trong thư viện. Bấm \"+ Thư mục\" để thêm.") else scanLibraryFolders(trees)
+        }
+
+        @JavascriptInterface
         fun removeLibraryEntry(id: String) {
             val entry = libraryEntry(id) ?: return
             removeEntry(id)
+            // A folder rescan would otherwise bring the book straight back.
+            preferences.edit().putStringSet("libraryIgnored", ignoredIds().apply { add(id) }).apply()
             File(filesDir, "covers/$id.jpg").delete()
             preferences.edit().remove("json:$id").apply()
             entry.optString("uri").takeIf { it.isNotEmpty() }?.let {
@@ -163,6 +176,30 @@ class MainActivity : AppCompatActivity() {
                 }
                 jsonPicker.launch(intent)
             }
+        }
+
+        @JavascriptInterface
+        fun pickFonts() {
+            runOnUiThread {
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    // Font files often arrive as application/octet-stream, so no MIME filter.
+                    type = "*/*"
+                    putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                }
+                fontPicker.launch(intent)
+            }
+        }
+
+        @JavascriptInterface
+        fun loadUserFonts() {
+            // An exception escaping a thread kills the app; a broken font file must only be skipped.
+            Thread {
+                try {
+                    UserFonts.read(userFontsDir).forEach { (name, bytes) -> emitFont(name, bytes) }
+                } catch (_: Exception) {
+                }
+            }.start()
         }
 
         @JavascriptInterface
@@ -247,6 +284,50 @@ class MainActivity : AppCompatActivity() {
     }
 
     private class MgtContents(val json: String, val layerUrls: Map<String, String>, val fonts: List<Pair<String, ByteArray>>)
+
+    // Fonts the user imported live here, in the app's private storage, and are never put into a project.
+    private val userFontsDir by lazy { File(filesDir, "user_fonts") }
+
+    private val fontPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        val data = result.data ?: return@registerForActivityResult
+        val clip = data.clipData
+        val uris = if (clip != null) (0 until clip.itemCount).map { clip.getItemAt(it).uri } else listOfNotNull(data.data)
+        Thread { importFonts(uris) }.start()
+    }
+
+    private fun importFonts(uris: List<Uri>) {
+        var imported = 0
+        val rejected = mutableListOf<String>()
+        try {
+            uris.forEach { uri ->
+                val file = DocumentFile.fromSingleUri(this, uri)
+                val name = file?.name ?: "font.ttf"
+                val bytes = try {
+                    if ((file?.length() ?: 0L) > UserFonts.MAX_BYTES) null else contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                } catch (_: Exception) {
+                    null
+                }
+                val stored = bytes?.let { UserFonts.save(userFontsDir, name, it) }
+                if (bytes == null || stored == null) {
+                    rejected.add(name)
+                } else {
+                    emitFont(stored, bytes)
+                    imported++
+                }
+            }
+        } catch (_: Exception) {
+            // Whatever was imported before the failure is already stored and loaded.
+        }
+        emit(
+            "onNativeNotice",
+            when {
+                rejected.isEmpty() -> "Đã nhập $imported font. Dự án chỉ lưu tên font, không chứa file font."
+                imported == 0 -> "Không nhập được: ${rejected.joinToString()}. Chỉ nhận file TTF, OTF, WOFF."
+                else -> "Đã nhập $imported font; bỏ qua ${rejected.joinToString()}."
+            }
+        )
+    }
 
     // A .mgt is a zip; unpacking its layers can take a moment, so keep it off the UI thread.
     private fun openMgtProject(uri: Uri, name: String) {
@@ -459,6 +540,209 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val scanning = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val coverRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private val libraryFolderPicker = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode != Activity.RESULT_OK) return@registerForActivityResult
+        val tree = result.data?.data ?: return@registerForActivityResult
+        try {
+            contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        } catch (_: SecurityException) {
+            runCatching { contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        }
+        val folders = libraryFolders()
+        if (folders.none { it == tree }) saveLibraryFolders(folders + tree)
+        scanLibraryFolders(listOf(tree))
+    }
+
+    private fun libraryFolders(): List<Uri> = try {
+        val array = JSONArray(preferences.getString("libraryFolders", "[]"))
+        (0 until array.length()).map { Uri.parse(array.getString(it)) }
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    private fun saveLibraryFolders(folders: List<Uri>) {
+        preferences.edit().putString("libraryFolders", JSONArray(folders.map { it.toString() }).toString()).apply()
+    }
+
+    private fun ignoredIds(): MutableSet<String> = preferences.getStringSet("libraryIgnored", emptySet())!!.toMutableSet()
+
+    private fun sizeOf(uri: Uri): Long = try {
+        if (uri.scheme == "file") File(uri.path.orEmpty()).length() else DocumentFile.fromSingleUri(this, uri)?.length() ?: 0L
+    } catch (_: Exception) {
+        0L
+    }
+
+    // The file's real location where the provider reveals it, so the library can show where a book lives.
+    private fun displayPathOf(uri: Uri): String {
+        if (uri.scheme == "file") return uri.path.orEmpty()
+        return try {
+            val id = DocumentsContract.getDocumentId(uri)
+            if (uri.authority == "com.android.externalstorage.documents") {
+                val volume = id.substringBefore(':')
+                val root = if (volume == "primary") Environment.getExternalStorageDirectory().path else "/storage/$volume"
+                "$root/${id.substringAfter(':', "")}"
+            } else {
+                id
+            }
+        } catch (_: Exception) {
+            uri.toString()
+        }
+    }
+
+    private class ScanChild(val id: String, val name: String, val isDirectory: Boolean, val size: Long)
+
+    // One query per folder; asking a DocumentFile for each property separately costs a query each.
+    private fun listChildren(tree: Uri, parentId: String): List<ScanChild> {
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+        val result = ArrayList<ScanChild>()
+        contentResolver.query(DocumentsContract.buildChildDocumentsUriUsingTree(tree, parentId), columns, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(
+                    ScanChild(
+                        cursor.getString(0),
+                        cursor.getString(1).orEmpty(),
+                        cursor.getString(2) == DocumentsContract.Document.MIME_TYPE_DIR,
+                        if (cursor.isNull(3)) 0L else cursor.getLong(3)
+                    )
+                )
+            }
+        }
+        return result
+    }
+
+    private fun addScannedEntry(tree: Uri, child: ScanChild, id: String): Boolean {
+        val uri = DocumentsContract.buildDocumentUriUsingTree(tree, child.id)
+        var created = false
+        updateEntry(id, create = {
+            created = true
+            JSONObject().put("id", id).put("page", 0).put("total", 0).put("lastOpened", 0L).put("added", System.currentTimeMillis())
+        }) {
+            it.put("name", child.name).put("uri", uri.toString()).put("tree", tree.toString())
+                .put("size", child.size).put("displayPath", displayPathOf(uri))
+            archiveFileOnDisk(uri)?.let { file -> it.put("path", file.absolutePath) }
+        }
+        return created
+    }
+
+    private fun scanLibraryFolders(trees: List<Uri>) {
+        if (!scanning.compareAndSet(false, true)) {
+            emit("onNativeNotice", "Đang quét thư viện, vui lòng đợi...")
+            return
+        }
+        emit("onNativeNotice", "Đang quét thư mục...")
+        Thread {
+            var found = 0
+            var added = 0
+            try {
+                val ignored = ignoredIds()
+                for (tree in trees) {
+                    val pending = ArrayDeque<Pair<String, Int>>()
+                    pending.add(DocumentsContract.getTreeDocumentId(tree) to 0)
+                    while (pending.isNotEmpty()) {
+                        val (folderId, depth) = pending.removeLast()
+                        for (child in listChildren(tree, folderId)) {
+                            if (child.isDirectory) {
+                                if (depth < 5) pending.add(child.id to depth + 1)
+                            } else if (archivePattern.matches(child.name)) {
+                                found++
+                                val id = entryId(DocumentsContract.buildDocumentUriUsingTree(tree, child.id))
+                                if (id in ignored) continue
+                                if (addScannedEntry(tree, child, id)) {
+                                    added++
+                                    if (added % 10 == 0) emit("onNativeLibraryChanged")
+                                }
+                            }
+                        }
+                    }
+                }
+                emit("onNativeNotice", "Đã quét xong: tìm thấy $found truyện, thêm mới $added.")
+            } catch (error: Exception) {
+                emit("onNativeNotice", "Không quét hết được thư mục: ${error.message.orEmpty()}")
+            } finally {
+                scanning.set(false)
+                emit("onNativeLibraryChanged")
+                generateMissingCovers()
+            }
+        }.start()
+    }
+
+    // The first image of the archive becomes the cover; RAR needs a real file path because junrar can't seek a URI.
+    private fun coverFromArchive(entry: JSONObject) {
+        val id = entry.optString("id")
+        val name = entry.optString("name")
+        val uri = entry.optString("uri").takeIf { it.isNotEmpty() }?.let(Uri::parse)
+        val disk = entry.optString("path").takeIf { it.isNotEmpty() }?.let(::File)?.takeIf { hasAllFilesAccess() && it.exists() }
+        val temp = File(cacheDir, "cover-$id.tmp")
+        try {
+            if (name.endsWith(".cbr", true) || name.endsWith(".rar", true)) {
+                val file = disk ?: return
+                Archive(file).use { rar ->
+                    val first = rar.fileHeaders
+                        .filter { !it.isDirectory && imagePattern.matches(it.fileName) }
+                        .minWithOrNull { a, b -> comparePageNames(a.fileName.replace('\\', '/'), b.fileName.replace('\\', '/')) } ?: return
+                    FileOutputStream(temp).use { rar.extractFile(first, it) }
+                }
+            } else {
+                val zip = when {
+                    disk != null -> ZipFile(disk)
+                    uri != null -> ZipFile(ParcelFileDescriptor.AutoCloseInputStream(contentResolver.openFileDescriptor(uri, "r") ?: return).channel)
+                    else -> return
+                }
+                zip.use {
+                    val first = zip.entries.asSequence()
+                        .filter { !it.isDirectory && imagePattern.matches(it.name) }
+                        .minWithOrNull { a, b -> comparePageNames(a.name, b.name) } ?: return
+                    zip.getInputStream(first).use { input -> temp.outputStream().use { input.copyTo(it) } }
+                }
+            }
+            makeCover(id, temp)
+        } catch (_: Exception) {
+            // No cover is fine: the card falls back to a placeholder until the book is opened.
+        } finally {
+            temp.delete()
+        }
+    }
+
+    private fun generateMissingCovers() {
+        if (!coverRunning.compareAndSet(false, true)) return
+        Thread {
+            try {
+                val list = readLibrary()
+                val missing = (0 until list.length()).map { list.getJSONObject(it) }
+                    .filter { !File(filesDir, "covers/${it.optString("id")}.jpg").exists() }
+                for (entry in missing) {
+                    coverFromArchive(entry)
+                    emit("onNativeLibraryChanged")
+                }
+            } finally {
+                coverRunning.set(false)
+            }
+        }.start()
+    }
+
+    // Entries saved before size and path were tracked get them filled in.
+    private fun backfillLibraryInfo() {
+        val list = readLibrary()
+        for (index in 0 until list.length()) {
+            val entry = list.getJSONObject(index)
+            if (entry.has("displayPath") && entry.has("added")) continue
+            val uri = entry.optString("uri").takeIf { it.isNotEmpty() }?.let(Uri::parse) ?: continue
+            updateEntry(entry.optString("id")) {
+                if (!it.has("added")) it.put("added", it.optLong("lastOpened"))
+                if (!it.has("displayPath")) it.put("displayPath", displayPathOf(uri))
+                if (it.optLong("size") == 0L) it.put("size", sizeOf(uri))
+            }
+        }
+    }
+
     private fun migrateLegacyProject() {
         val uriText = preferences.getString("archiveUri", null) ?: return
         val name = preferences.getString("archive", null) ?: return
@@ -478,8 +762,11 @@ class MainActivity : AppCompatActivity() {
         currentArchiveUri = uri
         currentLibraryId = libraryId
         projectTreeUri = tree
+        // Opening a book yourself overrides an earlier removal from the library.
+        ignoredIds().let { if (libraryId in it) preferences.edit().putStringSet("libraryIgnored", it - libraryId).apply() }
         updateEntry(libraryId, create = { JSONObject().put("id", libraryId).put("page", 0).put("total", 0) }) {
             it.put("name", name).put("tree", tree?.toString().orEmpty()).put("lastOpened", System.currentTimeMillis())
+            if (!it.has("added")) it.put("added", System.currentTimeMillis())
             if (uri.scheme == "file") it.put("path", uri.path.orEmpty()) else {
                 it.put("uri", uri.toString())
                 archiveFileOnDisk(uri)?.let { file -> it.put("path", file.absolutePath) }
@@ -550,6 +837,10 @@ class MainActivity : AppCompatActivity() {
             val sidecarFiles = if (files.any { it.name == archiveName }) files else emptyList()
             val key = libraryId
             val savedPage = libraryEntry(libraryId)?.optInt("page", 0) ?: 0
+            updateEntry(libraryId) {
+                if (it.optLong("size") == 0L) it.put("size", sizeOf(archiveUri))
+                it.put("displayPath", displayPathOf(archiveUri))
+            }
             val baseName = archiveName.substringBeforeLast('.')
             // A manually chosen or previously saved JSON wins over the archive's own and the one beside it.
             val chosenJson: Pair<Uri, String>? = (preferences.getString("json:$libraryId", null) ?: preferences.getString("json:$archiveUri", null))?.let(Uri::parse)
@@ -717,6 +1008,10 @@ class MainActivity : AppCompatActivity() {
 
         webView.loadUrl("file:///android_asset/index.html")
         migrateLegacyProject()
+        Thread {
+            backfillLibraryInfo()
+            generateMissingCovers()
+        }.start()
         requestAllFilesAccess()
     }
 

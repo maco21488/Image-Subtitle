@@ -33,6 +33,7 @@ Thumbs.db
 resources/cache/
 resources/models/
 resources/fonts/
+/HL Fonts (Chua xac minh giay phep)/
 *.log
 _context_memory.json
 

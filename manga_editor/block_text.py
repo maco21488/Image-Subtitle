@@ -30,6 +30,12 @@ def _installed_families():
     return _families[1]
 
 
+def refresh_installed_families():
+    """Forget the cached font list, e.g. right after the user imported a font."""
+    global _families
+    _families = (0.0, frozenset())
+
+
 def raster_scale(zoom):
     """Resolution of the cached glow/outline rasters: the zoom in eighth-octave steps, so text stays sharp without a rebuild per zoom tick."""
     zoom = max(0.25, min(4.0, float(zoom)))

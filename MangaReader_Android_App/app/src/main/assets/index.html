@@ -35,6 +35,7 @@
 
         <div class="zoom-bar">
           <button id="fitWidthBtn" class="mini-btn" type="button">Vừa chiều ngang</button>
+          <button id="importFontBtn" class="mini-btn" type="button" title="Nhập font của bạn">Font</button>
           <button id="fontSizeDownBtn" class="mini-btn" type="button" title="Giảm cỡ chữ">A-</button>
           <button id="fontSizeUpBtn" class="mini-btn" type="button" title="Tăng cỡ chữ">A+</button>
         </div>
@@ -63,15 +64,36 @@
 
       <section id="library" class="library hidden" aria-label="Thư viện">
         <header class="library-header">
-          <h1>Thư viện</h1>
+          <div class="library-title-row">
+            <button id="libraryBackBtn" class="icon-btn" type="button" aria-label="Quay lại Home" hidden>‹</button>
+            <h1 id="libraryTitle">Home</h1>
+          </div>
           <div class="library-actions">
-            <button id="libraryOpenArchiveBtn" class="action-btn primary" type="button">Mở file nén</button>
-            <button id="libraryOpenFolderBtn" class="action-btn" type="button">Mở thư mục</button>
+            <button id="libraryAddFolderBtn" class="action-btn primary" type="button">+ Thư mục</button>
+            <button id="libraryOpenArchiveBtn" class="action-btn" type="button">Mở file nén</button>
+            <button id="libraryRescanBtn" class="action-btn" type="button" title="Quét lại các thư mục đã thêm">⟳ Quét lại</button>
+            <button id="libraryOpenFolderBtn" class="action-btn" type="button">Mở thư mục ảnh</button>
+            <button id="libraryImportFontBtn" class="action-btn" type="button" title="Nhập font của bạn">Nhập font</button>
             <button id="libraryCloseBtn" class="action-btn" type="button" hidden>Quay lại truyện</button>
           </div>
         </header>
         <div id="libraryMessage" class="library-message"></div>
-        <div id="libraryGrid" class="library-grid"></div>
+
+        <div id="libraryHome" class="library-home">
+          <section class="shelf" data-shelf="library">
+            <button type="button" class="shelf-head"><h2>Library</h2><span class="shelf-count"></span><span class="shelf-more">Xem tất cả ›</span></button>
+            <div class="shelf-row"></div>
+          </section>
+          <section class="shelf" data-shelf="recent">
+            <button type="button" class="shelf-head"><h2>Recent</h2><span class="shelf-count"></span><span class="shelf-more">Xem tất cả ›</span></button>
+            <div class="shelf-row"></div>
+          </section>
+        </div>
+
+        <div id="libraryList" class="library-listview" hidden>
+          <input id="libraryFilter" class="library-filter" type="search" placeholder="Tìm theo tên truyện..." autocomplete="off" />
+          <div id="libraryListItems" class="library-list"></div>
+        </div>
       </section>
     </div>
 

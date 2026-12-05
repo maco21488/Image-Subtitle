@@ -13,7 +13,7 @@ object Mgt {
 
     fun isMgtName(name: String?): Boolean = name?.endsWith(".mgt", ignoreCase = true) == true
 
-    // The fonts the editor packed into the archive: file name -> bytes.
+    // The fonts an older editor packed into the archive (new files carry none): file name -> bytes.
     fun readFonts(zip: ZipFile): List<Pair<String, ByteArray>> =
         zip.entries.asSequence()
             .filter { !it.isDirectory && it.name.startsWith(FONT_PREFIX) && FONT_NAME.matches(it.name) }

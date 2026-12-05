@@ -3,16 +3,18 @@ import shutil
 import tempfile
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QRectF
+from PyQt6.QtGui import QFontDatabase
 from PyQt6.QtWidgets import QApplication
 
-from manga_editor import builtin_fonts
+from manga_editor import builtin_fonts, font_library
+from manga_editor.block_text import BlockTextRenderer, refresh_installed_families
 from manga_editor.main_window import MangaEditorPro
 from manga_editor.models import TextBlock
-from manga_editor.project_io import _is_default_windows_font, find_used_font_files, fonts_to_pack
 
 APP = QApplication.instance() or QApplication([])
 
@@ -31,43 +33,94 @@ def fake_window():
 
 
 class BuiltinFontTests(unittest.TestCase):
-    def test_every_hl_font_is_registered_and_comic1_is_the_default(self):
+    def test_the_hl_comic_set_is_bundled_and_comic1_is_the_default(self):
         families = builtin_fonts.register_builtin_fonts()
-        files = [n for n in os.listdir(builtin_fonts.builtin_fonts_dir()) if n.lower().endswith(builtin_fonts.FONT_EXTENSIONS)]
-        self.assertGreaterEqual(len(families), len(files) - 10)
-        self.assertIn("hl-comic1unicode", families)
-        self.assertEqual(TextBlock(QRectF(0, 0, 10, 10), "x").font_family, "HL-Comic1unicode")
-        self.assertEqual(TextBlock.from_dict({"rect": [0, 0, 10, 10], "text": "x"}).font_family, "HL-Comic1unicode")
+
+        self.assertTrue({"hl-comic1unicode", "hl-comic2bnew", "hl-comic9-unicode", "hl-comicboom-unicode"} <= families)
         self.assertEqual(builtin_fonts.default_font_family(), "HL-Comic1unicode")
+        self.assertEqual(TextBlock(QRectF(0, 0, 10, 10), "x").font_family, "HL-Comic1unicode")
 
-    def test_built_in_fonts_are_never_packed_into_a_project(self):
-        fonts_dir = tempfile.mkdtemp()
-        try:
-            source = os.path.join(builtin_fonts.builtin_fonts_dir(), "HL-Comic1_normal.ttf")
-            shutil.copy(source, fonts_dir)
-            block = TextBlock(QRectF(0, 0, 10, 10), "x")
-            self.assertEqual(find_used_font_files([block], fonts_dir), [])
-            self.assertEqual(fonts_to_pack([block], fonts_dir), {})
-        finally:
-            shutil.rmtree(fonts_dir, ignore_errors=True)
+    def test_only_the_comic_set_is_bundled(self):
+        names = [n for n in os.listdir(builtin_fonts.builtin_fonts_dir()) if n.lower().endswith(builtin_fonts.FONT_EXTENSIONS)]
 
-    def test_fonts_the_app_does_not_ship_are_still_packed(self):
+        self.assertTrue(names)
+        self.assertTrue(all(n.lower().startswith(("hl-comic", "hlcomic")) for n in names), names)
+
+    def test_a_missing_font_is_drawn_with_comic1_but_keeps_its_name(self):
+        builtin_fonts.register_builtin_fonts()
+        refresh_installed_families()
+        block = TextBlock(QRectF(0, 0, 10, 10), "x")
+        block.font_family = "Font Nobody Installed"
+
+        self.assertEqual(BlockTextRenderer._effective_font_family(None, block.font_family), "HL-Comic1unicode")
+        self.assertEqual(block.font_family, "Font Nobody Installed")
+
+    def test_no_bundled_font_uses_fallback(self):
+        with tempfile.TemporaryDirectory() as fonts_dir, \
+                patch.object(builtin_fonts, "builtin_fonts_dir", return_value=fonts_dir), \
+                patch.object(builtin_fonts, "_families", None), \
+                patch.object(QFontDatabase, "families", return_value=["Arial"]):
+            self.assertEqual(builtin_fonts.register_builtin_fonts(), set())
+            self.assertEqual(builtin_fonts.default_font_family(), builtin_fonts.FALLBACK_FONT_FAMILY)
+
+    def test_default_font_is_used_once_the_user_has_it(self):
+        with patch.object(QFontDatabase, "families", return_value=[builtin_fonts.DEFAULT_FONT_FAMILY]):
+            self.assertEqual(builtin_fonts.default_font_family(), builtin_fonts.DEFAULT_FONT_FAMILY)
+
+
+class UserFontTests(unittest.TestCase):
+    def setUp(self):
         windows_arial = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "arial.ttf")
         if not os.path.isfile(windows_arial):
             self.skipTest("arial.ttf not available")
-        fonts_dir = tempfile.mkdtemp()
-        try:
-            shutil.copy(windows_arial, fonts_dir)
-            block = TextBlock(QRectF(0, 0, 10, 10), "x")
-            block.font_family = "Arial"
-            self.assertEqual([os.path.basename(p) for p in find_used_font_files([block], fonts_dir)], ["arial.ttf"])
-        finally:
-            shutil.rmtree(fonts_dir, ignore_errors=True)
+        self.source = tempfile.mkdtemp()
+        self.folder = os.path.join(tempfile.mkdtemp(), "user fonts")
+        shutil.copy(windows_arial, self.source)
+        self.arial = os.path.join(self.source, "arial.ttf")
+        self.addCleanup(shutil.rmtree, self.source, ignore_errors=True)
+        self.addCleanup(shutil.rmtree, os.path.dirname(self.folder), ignore_errors=True)
 
-    def test_only_the_windows_fonts_folder_counts_as_default(self):
-        system = os.path.join("C:\\", "Windows", "Fonts")
-        self.assertTrue(_is_default_windows_font(os.path.join(system, "arial.ttf"), system))
-        self.assertFalse(_is_default_windows_font(os.path.join("C:\\", "Users", "x", "Fonts", "a.ttf"), system))
+    def test_an_imported_font_is_copied_once_and_loaded_at_the_next_start(self):
+        families, rejected = font_library.import_fonts([self.arial, self.arial], self.folder)
+
+        self.assertEqual(rejected, [])
+        self.assertIn("Arial", families)
+        self.assertEqual(os.listdir(self.folder), ["arial.ttf"])
+        self.assertIn("Arial", font_library.load_user_fonts(self.folder))
+
+    def test_files_that_are_not_fonts_are_rejected_and_never_stored(self):
+        notes = os.path.join(self.source, "notes.ttf")
+        with open(notes, "w", encoding="utf-8") as handle:
+            handle.write("not a font")
+        other = os.path.join(self.source, "readme.txt")
+        shutil.copy(self.arial, other)
+
+        families, rejected = font_library.import_fonts([notes, other, os.path.join(self.source, "missing.ttf")], self.folder)
+
+        self.assertEqual(families, [])
+        self.assertEqual(rejected, ["notes.ttf", "readme.txt", "missing.ttf"])
+        self.assertEqual(os.listdir(self.folder), [])
+
+    def test_another_font_with_the_same_file_name_does_not_replace_the_first(self):
+        font_library.import_fonts([self.arial], self.folder)
+        with open(self.arial, "ab") as handle:
+            handle.write(b"\0")  # still loads, but no longer identical
+
+        font_library.import_fonts([self.arial], self.folder)
+
+        self.assertEqual(len(os.listdir(self.folder)), 2)
+
+
+class MissingFontTests(unittest.TestCase):
+    def test_only_fonts_this_computer_lacks_are_reported(self):
+        blocks = []
+        for family in ("Arial", "arial", "HL-Comic1unicode", "", "Not A Font"):
+            block = TextBlock(QRectF(0, 0, 10, 10), "x")
+            block.font_family = family
+            blocks.append(block)
+
+        with patch.object(QFontDatabase, "families", return_value=["Arial", "Segoe UI"]):
+            self.assertEqual(font_library.missing_font_families(blocks), ["HL-Comic1unicode", "Not A Font"])
 
 
 class FitToMaskTests(unittest.TestCase):

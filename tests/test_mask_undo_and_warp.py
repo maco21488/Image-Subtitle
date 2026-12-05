@@ -104,6 +104,7 @@ class PerspectiveToggleTests(unittest.TestCase):
         return SimpleNamespace(
             perspective_warp_mode=False, mask_edit_mode=False, ocr_blocks=[block],
             show_toast=mock.Mock(), update_display=mock.Mock(), save_undo=mock.Mock(),
+            _sync_perspective_mode_to_selection=mock.Mock(),
             ribbon=SimpleNamespace(perspective_btn=mock.Mock()),
         ), block
 

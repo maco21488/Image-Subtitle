@@ -80,6 +80,7 @@ class MangaScrollArea(QScrollArea):
 
 
 class MangaCanvas(QLabel):
+    MOVE_THRESHOLD = 4  # screen pixels of drag before a press on a box starts moving it
     def __init__(self, parent):
         super().__init__(parent)
         self.app = parent
@@ -94,6 +95,8 @@ class MangaCanvas(QLabel):
         self._perspective_drag_block = None
         self._perspective_drag_corner = -1
         self._perspective_drag_start = None
+        self._move_origin = QPoint()
+        self._move_started = True  # a press arms a move that only starts after a few pixels of drag
         self._pen_dragging = False
         self._manual_lasso_active = False
         self._manual_lasso_points = []
@@ -415,6 +418,7 @@ class MangaCanvas(QLabel):
                         self.app.save_undo()
                         self._group_op_mode = "GROUP_MOVE"
                         self.last_mouse_pos = pos
+                        self._move_origin, self._move_started = event.pos(), False
                         self._group_op_snapshots = [(b, b.to_dict()) for b in selected_blocks]
                         self._arm_copy(event, None, False)
                     return
@@ -424,6 +428,7 @@ class MangaCanvas(QLabel):
         half = h_size / 2.0
         stem_len = 18.0
         ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
+        select_only = False  # the first click on a box only selects it; dragging moves it from the next press
         for block in reversed(self.app.ocr_blocks):
             inv, ok = self.get_transform(block).inverted()
             if not ok:
@@ -468,10 +473,15 @@ class MangaCanvas(QLabel):
                         for item in self.app.ocr_blocks:
                             item.selected = False
                         block.selected = True
+                        select_only = True
                 break
         if hit:
-            if event.button() == Qt.MouseButton.LeftButton:
+            if event.button() == Qt.MouseButton.LeftButton and select_only:
+                self.active_block = None
+                self.op_mode = None
+            elif event.button() == Qt.MouseButton.LeftButton:
                 self.app.save_undo()
+                self._move_origin, self._move_started = event.pos(), False
             else:
                 # Right/middle click should select but not start move/resize operations.
                 self.active_block = None
@@ -507,6 +517,10 @@ class MangaCanvas(QLabel):
             return
         if getattr(self, "_group_op_mode", None) is not None:
             if self._group_op_mode == "GROUP_MOVE":
+                if not self._move_started:
+                    if (event.pos() - self._move_origin).manhattanLength() < self.MOVE_THRESHOLD:
+                        return
+                    self._move_started = True
                 diff = curr_pos - self.last_mouse_pos
                 for block, _ in self._group_op_snapshots:
                     self.app._apply_group_translate(block, diff.x(), diff.y())
@@ -597,6 +611,10 @@ class MangaCanvas(QLabel):
         if self.active_block is not None:
             block = self.active_block
             if self.op_mode == "MOVE":
+                if not self._move_started:
+                    if (event.pos() - self._move_origin).manhattanLength() < self.MOVE_THRESHOLD:
+                        return
+                    self._move_started = True
                 diff = curr_pos - self.last_mouse_pos
                 selected = self.app.get_selected_blocks()
                 targets = selected if block in selected and len(selected) > 1 else [block]
@@ -703,6 +721,7 @@ class MangaCanvas(QLabel):
             self._perspective_drag_block = None
             self._perspective_drag_corner = -1
             self.app.on_canvas_selection_changed(switch_to_edit=True)
+            self.app.set_perspective_warp_mode(False, auto=True)  # applied: the button only lights up again when a box with perspective is picked
             return
         # Mask edit mode: stop painting, move, or resize
         if self.app.mask_edit_mode:

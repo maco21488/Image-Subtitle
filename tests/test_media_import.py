@@ -216,8 +216,7 @@ class MediaImportTests(unittest.TestCase):
                 ocr_blocks=first_blocks,
                 image_ocr_data={first_pages[0]: first_blocks, first_pages[1]: []},
                 _pdf_page_data=page_data, _pdf_project_sources={}, _archive_page_sources={}, project_path=None,
-                statusBar=QStatusBar(), runtime_layout={},
-                _normalize_block_fonts=Mock(), _assign_all_page_ids=Mock(),
+                statusBar=QStatusBar(), _assign_all_page_ids=Mock(),
                 _is_blank_project_page=lambda _path: False,
                 _save_context_memory=Mock(), show_toast=Mock(),
                 _busy=lambda *args, **kwargs: contextlib.nullcontext(), _run_background_call=lambda fn: fn(),
@@ -302,8 +301,7 @@ class MediaImportTests(unittest.TestCase):
             window = SimpleNamespace(
                 image_path=paths[0], image_paths=paths, ocr_blocks=[block],
                 image_ocr_data={paths[0]: []}, _archive_page_sources=sources, project_path=None,
-                statusBar=QStatusBar(), runtime_layout={},
-                _normalize_block_fonts=Mock(), _is_blank_project_page=lambda path: False,
+                statusBar=QStatusBar(), _is_blank_project_page=lambda path: False,
                 _assign_all_page_ids=Mock(),
                 _save_context_memory=Mock(), show_toast=Mock(),
                 _busy=lambda *args, **kwargs: contextlib.nullcontext(), _run_background_call=lambda fn: fn(),
@@ -443,7 +441,6 @@ class MediaImportTests(unittest.TestCase):
                 blocks_by_path,
                 str(cbz_path),
                 cover_image_path=str(external_cover),
-                custom_fonts_dir=str(Path(temp_dir) / "fonts"),
             )
 
             with zipfile.ZipFile(cbz_path) as archive:

@@ -1,6 +1,8 @@
-"""Fonts shipped with the editor and both readers: every file in the "HL Fonts (Unicode)" folder.
+"""Fonts the app itself bundles: every file in the "HL Fonts (Unicode)" folder (the HL Comic set).
 
-Projects never pack these, so a project only carries the fonts nobody ships.
+They are never written into a project: a text box stores only the font name. When a project names a font this
+computer lacks, text is drawn with HL-Comic1 (DEFAULT_FONT_FAMILY) and the name is kept. Users add other fonts of
+their own with font_library.
 """
 
 import os
@@ -52,5 +54,8 @@ def is_builtin_family(family):
 
 
 def default_font_family():
-    """The default text font, or a common system font when the built-in one is missing."""
-    return DEFAULT_FONT_FAMILY if DEFAULT_FONT_FAMILY.casefold() in register_builtin_fonts() else FALLBACK_FONT_FAMILY
+    """The default text font when this computer has it (bundled or imported), else a common system font."""
+    if QGuiApplication.instance() is None:
+        return FALLBACK_FONT_FAMILY
+    installed = {family.casefold() for family in QFontDatabase.families()}
+    return DEFAULT_FONT_FAMILY if DEFAULT_FONT_FAMILY.casefold() in installed else FALLBACK_FONT_FAMILY

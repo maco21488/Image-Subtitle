@@ -29,7 +29,7 @@ A modular PyQt6 application for manga/image OCR, bubble detection, subtitle edit
   - `project_io.py` - project save/load helpers
   - `utils.py` - utility helpers for image loading and geometry
 - `resources/` (auto-created)
-  - `fonts/` - custom fonts (`.ttf`, `.otf`, `.ttc`) loaded by app
+  - `fonts/` - your own fonts (`.ttf`, `.otf`, `.ttc`), loaded at every start. Add them with **Công cụ > Nhập font**. The app bundles the HL Comic set (`HL Fonts (Unicode)/`, used by the Editor, the desktop Reader and the Android Reader) but never writes any font file into a project, `.mgt`, CBZ or export: text boxes store only the font name. A font this computer lacks is drawn with HL-Comic1 and keeps its name, so it looks right again once that font is imported.
   - `models/`
     - `easyocr/` - EasyOCR model files
     - `bubble/` - YOLO bubble detector model (`manga_bubble_seg.onnx`)

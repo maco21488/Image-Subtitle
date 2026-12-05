@@ -1,7 +1,6 @@
 import contextlib
 import json
 import os
-import shutil
 import tempfile
 import unittest
 import zipfile
@@ -196,37 +195,31 @@ class MgtFileTests(_TempFolderCase):
         source = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "arial.ttf")
         if not os.path.isfile(source):
             self.skipTest("arial.ttf is not installed")
-        fonts_dir = os.path.join(self.folder, "fonts")
-        os.makedirs(fonts_dir)
-        shutil.copy(source, os.path.join(fonts_dir, "arial.ttf"))
-        return fonts_dir
+        return source
 
-    def test_used_fonts_are_packed_into_the_mgt_instead_of_copied_beside_it(self):
-        fonts_dir = self._arial()
+    def test_fonts_are_never_packed_into_the_mgt_or_copied_beside_it(self):
         block = TextBlock(QRectF(5, 6, 30, 12), "hello")
-        block.font_family = "Arial"
+        block.font_family = "HL-Comic1unicode"  # even a font the app bundles stays out of the file
         out = os.path.join(self.folder, "book.mgt")
-        _, fonts = export_mgt(self.paths, {self.paths[0]: [block]}, out, {}, fonts_dir)
+        self.assertEqual(export_mgt(self.paths, {self.paths[0]: [block]}, out, {}), out)
 
         with zipfile.ZipFile(out) as archive:
-            self.assertEqual(archive.read("fonts/arial.ttf"), self.file_bytes(os.path.join(fonts_dir, "arial.ttf")))
-        self.assertIn(os.path.join(out, "fonts", "arial.ttf"), fonts)
-        self.assertEqual(sorted(os.listdir(self.folder)), ["book.mgt", "fonts", "p1.png", "p2.png"])
+            self.assertEqual(archive.namelist(), ["project.json"])
+        self.assertEqual(sorted(os.listdir(self.folder)), ["book.mgt", "p1.png", "p2.png"])
 
-    def test_packed_fonts_are_registered_on_load_and_survive_a_resave(self):
-        fonts_dir = self._arial()
+    def test_fonts_packed_by_older_versions_still_load_but_a_resave_drops_them(self):
+        old = os.path.join(self.folder, "old.mgt")
+        with zipfile.ZipFile(old, "w") as archive:
+            archive.writestr("project.json", json.dumps({"type": "combined_project", "pages": []}))
+            archive.write(self._arial(), "fonts/arial.ttf")
+
+        self.assertIn("Arial", mgt_format.MgtArchive(old).register_fonts())
         block = TextBlock(QRectF(5, 6, 30, 12), "hello")
         block.font_family = "Arial"
-        first = os.path.join(self.folder, "first.mgt")
-        export_mgt(self.paths, {self.paths[0]: [block]}, first, {}, fonts_dir)
-
-        archive = mgt_format.MgtArchive(first)
-        archive.register_fonts()
-        self.assertIn("fonts/arial.ttf", mgt_format.library_fonts({"arial"}))
         second = os.path.join(self.folder, "second.mgt")
-        export_mgt(self.paths, {self.paths[0]: [block]}, second, {}, os.path.join(self.folder, "no-fonts"))
+        export_mgt(self.paths, {self.paths[0]: [block]}, second, {})
         with zipfile.ZipFile(second) as packed:
-            self.assertIn("fonts/arial.ttf", packed.namelist())
+            self.assertFalse([name for name in packed.namelist() if name.startswith("fonts/")])
 
     def test_cbz_export_bakes_the_layer_into_the_page_image(self):
         image_io.set_clean_layer(self.paths[0], make_layer(60, 90, (10, 10, 20, 20)))
@@ -249,7 +242,7 @@ class EditorCleanTests(_TempFolderCase):
             pixmap=image_io.load_pixmap(self.paths[0]),
             _clean_unsaved=set(),
             _inpaint_cache=None,
-            runtime_layout={},
+            _report_missing_fonts=mock.Mock(),
             _page_is_editable=lambda: True,
             _get_lama_engine=lambda: None,
             _show_progress_popup=mock.Mock(),
@@ -301,13 +294,13 @@ class EditorCleanTests(_TempFolderCase):
 
     def test_ctrl_s_saves_a_mgt_named_after_the_folder_even_without_inpaint(self):
         block = TextBlock(QRectF(5, 6, 30, 12), "hello")
+        block.font_family = "Font Nobody Installed"
         stub = self._stub()
         stub.image_ocr_data = {self.paths[0]: [block], self.paths[1]: []}
         stub.ocr_blocks = [block]
         stub._archive_page_sources = {}
         stub._pdf_page_data = {}
         stub.statusBar = mock.Mock()
-        stub._normalize_block_fonts = mock.Mock()
         stub._assign_all_page_ids = mock.Mock()
         stub._is_blank_project_page = lambda path: False
         stub._save_context_memory = mock.Mock()
@@ -324,6 +317,7 @@ class EditorCleanTests(_TempFolderCase):
         self.assertTrue(mgt_format.is_mgt(saved))
         blocks, entries, _ = load_mgt(saved, self.paths)
         self.assertEqual(blocks[self.paths[0]][0].text, "hello")
+        self.assertEqual(blocks[self.paths[0]][0].font_family, "Font Nobody Installed")  # a missing font keeps its name
         self.assertEqual(entries, {})
         self.assertFalse(os.path.exists(os.path.join(self.folder, os.path.basename(self.folder) + ".json")))
 
@@ -352,9 +346,9 @@ class EditorCleanTests(_TempFolderCase):
         image_io.set_clean_layer(self.paths[0], make_layer(60, 90, (10, 10, 20, 20)))
         data = {path: [] for path in self.paths}
 
-        _, dropped = MangaEditorPro._write_project_file(stub, os.path.join(self.folder, "a.json"), self.paths, data)
+        dropped = MangaEditorPro._write_project_file(stub, os.path.join(self.folder, "a.json"), self.paths, data)
         self.assertTrue(dropped)  # JSON cannot hold the layer
-        _, dropped = MangaEditorPro._write_project_file(stub, os.path.join(self.folder, "b.mgt"), self.paths, data)
+        dropped = MangaEditorPro._write_project_file(stub, os.path.join(self.folder, "b.mgt"), self.paths, data)
         self.assertFalse(dropped)
         with zipfile.ZipFile(os.path.join(self.folder, "b.mgt")) as archive:
             self.assertIn("inpaint/p1.png.webp", archive.namelist())
@@ -422,23 +416,19 @@ class ReaderMgtTests(_TempFolderCase):
         self.viewer.display_mode = 1
         self.assertTrue(self.red_at(page._get_display_pixmap(), 15, 15))
 
-    def test_replacing_a_font_drops_the_unused_old_one_and_never_packs_built_in_fonts(self):
-        windows_fonts = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts")
-        if not os.path.isfile(os.path.join(windows_fonts, "arial.ttf")):
+    def test_resaving_in_the_reader_drops_fonts_packed_by_older_versions(self):
+        arial = os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "arial.ttf")
+        if not os.path.isfile(arial):
             self.skipTest("arial.ttf is not installed")
-        fonts_dir = os.path.join(self.folder, "fonts")
-        os.makedirs(fonts_dir)
-        shutil.copy(os.path.join(windows_fonts, "arial.ttf"), fonts_dir)
         block = TextBlock(QRectF(5, 6, 30, 12), "hello")
         block.font_family = "Arial"
         packed = os.path.join(self.folder, "fonts.mgt")
-        export_mgt(self.paths, {self.paths[0]: [block]}, packed, {}, fonts_dir)
-        with zipfile.ZipFile(packed) as archive:
-            self.assertIn("fonts/arial.ttf", {name.lower() for name in archive.namelist()})
+        export_mgt(self.paths, {self.paths[0]: [block]}, packed, {})
+        with zipfile.ZipFile(packed, "a") as archive:
+            archive.write(arial, "fonts/arial.ttf")
 
         self.viewer._open_directory_core(self.folder, packed)
         APP.processEvents()
-        self.viewer.pages[0].replace_font("Arial", "HL-Comic1unicode")
         self.viewer._save_to_mgt(packed)
 
         with zipfile.ZipFile(packed) as archive:

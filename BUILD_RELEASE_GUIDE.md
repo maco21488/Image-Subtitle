@@ -88,7 +88,7 @@ Nếu thêm file `.py` ở ngoài `manga_editor/` mà Editor cần, phải thêm
 ./build_release.ps1 -Version v0.3.0 -Clean
 ```
 
-- Dùng `MangaEditor.spec`: icon `MangaEditor.ico`, `HL Fonts (Unicode)` được đóng kèm, loại `torch` / `torchvision` / `torchaudio`.
+- Dùng `MangaEditor.spec`: icon `MangaEditor.ico`, đóng kèm thư mục `HL Fonts (Unicode)` (bộ HL Comic; font khác người dùng tự **Công cụ > Nhập font**), loại `torch` / `torchvision` / `torchaudio`. Font chỉ nằm trong ứng dụng, không bao giờ ghi vào `.mgt`.
 - Kết quả v0.3.0: thư mục `dist/MangaEditor` khoảng 3,7 GB (gồm các DLL CUDA của `onnxruntime`), zip khoảng 1,9 GB, sát giới hạn 2 GB mỗi file của GitHub Releases.
 - **Không chạy độc lập:** `MangaEditor.exe` không đóng kèm PyTorch và bản đóng gói không tự cài được (`manga_editor/cuda_setup.py` chỉ báo lỗi khi `frozen`), nên nó hiện hộp thoại "Thiếu PyTorch/CUDA" rồi đóng. Muốn độc lập thật sự phải bỏ `torch*` khỏi `excludes` (hoặc dùng `MangaEditor_optimized.spec`), khi đó dung lượng lên hàng chục GB.
 - `-Clean` chỉ xoá `build/MangaEditor` và `dist/MangaEditor`.
@@ -161,7 +161,7 @@ Get-Process MangaEditor | Stop-Process -Force
 
 - `-Clean` xoá `build/MangaReader` và `dist/MangaReader.exe` trước khi build.
 - Kết quả: `dist/MangaReader.exe` và `release/MangaReader-win64-v0.3.0.zip` (chỉ chứa `MangaReader.exe`, khoảng 49 MB).
-- `MangaReader.spec` dùng icon `MangaReader.ico`, đóng kèm `HL Fonts (Unicode)` và loại các gói nặng Reader không dùng: `torch`, `tensorflow`, `cv2`, `easyocr`, `paddle`, `scipy`, `pandas`, `matplotlib`, `pymupdf`.
+- `MangaReader.spec` dùng icon `MangaReader.ico`, đóng kèm thư mục `HL Fonts (Unicode)` (bộ HL Comic; Reader còn nạp font người dùng đã nhập từ thư mục font cá nhân) và loại các gói nặng Reader không dùng: `torch`, `tensorflow`, `cv2`, `easyocr`, `paddle`, `scipy`, `pandas`, `matplotlib`, `pymupdf`.
 
 **Quan trọng:** nếu Reader import thêm một module của `manga_editor` mà module đó (hoặc thứ nó import) cần một gói trong danh sách loại trừ ở trên, file `.exe` sẽ không khởi động được. Hãy import gói đó theo kiểu lazy (bên trong hàm) như `manga_editor/text_fx.py` làm với `cv2` (có bản numpy dự phòng khi thiếu OpenCV), hoặc bỏ gói đó khỏi `excludes`.
 

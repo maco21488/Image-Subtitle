@@ -2,11 +2,14 @@
 
     project.json             combined_project; a page may carry "clean_layer": "inpaint/<page file>.webp"
     inpaint/<page file>.webp RGBA page-sized lossless WebP, opaque only where the editor removed text/SFX
-    fonts/<font file>        the font files the text boxes use, so the project needs no files beside it
 
 Layers written by older versions are PNG ("inpaint/<page file>.png"); readers decode whatever format the
 entry holds. Plain JSON projects stay valid; they simply have no layers. No OpenCV here: the Reader imports
 this module.
+
+Fonts are never written: a text box stores only its font name. The bundled HL Comic fonts ship with the app and
+other fonts are imported once by each user (see font_library). Files written by older versions may still carry
+"fonts/<font file>"; those are read so the text keeps its look, but a re-save drops them.
 """
 
 import hashlib
@@ -23,16 +26,7 @@ LAYER_DIR = "inpaint"
 LAYER_KEY = "clean_layer"
 FONT_DIR = "fonts"
 FONT_EXTENSIONS = (".ttf", ".otf", ".ttc")
-_font_library = {}  # sha1 -> (entry, data, families) of fonts taken from .mgt files, so a re-save can pack them again
-
-
-def library_fonts(used_families):
-    """{entry: bytes} of the library fonts that provide any of the (casefolded) families."""
-    return {
-        entry: data
-        for entry, data, families in _font_library.values()
-        if any(family.casefold() in used_families for family in families)
-    }
+_registered_fonts = set()  # sha1 of the fonts of older .mgt files already given to Qt
 # (Qt format, quality, extension), smallest first. WebP quality 100 is lossless and about half the size of PNG.
 LAYER_FORMATS = (("WEBP", 100, ".webp"), ("PNG", -1, ".png"))
 
@@ -108,7 +102,7 @@ class MgtArchive:
         return image_from_bytes(data) if data else None
 
     def font_files(self):
-        """{entry: bytes} of the fonts packed in the archive."""
+        """{entry: bytes} of the fonts an older version packed in the archive."""
         try:
             with zipfile.ZipFile(self.path) as archive:
                 return {
@@ -122,25 +116,20 @@ class MgtArchive:
     def register_fonts(self):
         """Give the packed fonts to Qt (GUI thread only); returns the font families that became available."""
         families = []
-        for entry, data in self.font_files().items():
+        for data in self.font_files().values():
             digest = hashlib.sha1(data).hexdigest()
-            if digest in _font_library:
+            if digest in _registered_fonts:
                 continue
             font_id = QFontDatabase.addApplicationFontFromData(QByteArray(data))
             if font_id == -1:
                 continue
-            added = QFontDatabase.applicationFontFamilies(font_id)
-            _font_library[digest] = (entry, data, added)
-            families.extend(added)
+            _registered_fonts.add(digest)
+            families.extend(QFontDatabase.applicationFontFamilies(font_id))
         return families
 
 
-def font_entry(font_filename):
-    return f"{FONT_DIR}/{os.path.basename(font_filename)}"
-
-
-def write_mgt(path, project, layers, fonts=None):
-    """Write `project` (dict), `layers` ({entry: encoded image bytes}) and `fonts` ({entry: font bytes}) to `path` without leaving a half-written file."""
+def write_mgt(path, project, layers):
+    """Write `project` (dict) and `layers` ({entry: encoded image bytes}) to `path` without leaving a half-written file."""
     path = str(path)
     folder = os.path.dirname(os.path.abspath(path))
     os.makedirs(folder, exist_ok=True)
@@ -151,8 +140,6 @@ def write_mgt(path, project, layers, fonts=None):
             archive.writestr(PROJECT_ENTRY, payload)
             for entry, data in layers.items():
                 archive.writestr(entry, data, compress_type=zipfile.ZIP_STORED)  # WebP/PNG are already compressed
-            for entry, data in (fonts or {}).items():
-                archive.writestr(entry, data)
         os.replace(temporary, path)
     finally:
         if os.path.exists(temporary):

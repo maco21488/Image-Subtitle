@@ -175,7 +175,7 @@ class MaskModeSelectionTests(unittest.TestCase):
         ribbon = mock.Mock()
         win = SimpleNamespace(
             ribbon=ribbon, ocr_blocks=[selected], mask_edit_mode=True, block_list_panel=mock.Mock(),
-            update_display=mock.Mock(),
+            update_display=mock.Mock(), _sync_perspective_mode_to_selection=mock.Mock(),
         )
         MangaEditorPro.on_canvas_selection_changed(win, switch_to_edit=True)
         ribbon.switch_to_edit_tab.assert_not_called()
@@ -259,6 +259,27 @@ class CtrlDragTests(unittest.TestCase):
         self.drag(ctrl=True, dx=0, dy=0)
         self.assertEqual(len(self.host.ocr_blocks), 1)
         self.assertFalse(self.block.selected)
+
+    def test_the_first_click_on_an_unselected_box_only_selects_it(self):
+        self.block.selected = False
+        self.drag(ctrl=False)
+        self.assertTrue(self.block.selected)
+        self.assertEqual((self.block.rect.x(), self.block.rect.y()), (100, 100))
+        self.host.save_undo.assert_not_called()
+
+    def test_dragging_moves_it_on_the_next_press(self):
+        self.block.selected = False
+        self.drag(ctrl=False)
+        self.drag(ctrl=False)
+        self.assertEqual((self.block.rect.x(), self.block.rect.y()), (200, 200))
+
+    def test_a_click_with_a_little_jitter_does_not_move_the_box(self):
+        self.drag(ctrl=False, dx=1, dy=1)
+        self.assertEqual((self.block.rect.x(), self.block.rect.y()), (100, 100))
+
+    def test_a_real_drag_keeps_the_distance_it_covered_before_the_threshold(self):
+        self.drag(ctrl=False, dx=60, dy=0)
+        self.assertEqual(self.block.rect.x(), 160)
 
 
 class FillToolTests(unittest.TestCase):

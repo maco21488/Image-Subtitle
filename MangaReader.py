@@ -45,8 +45,9 @@ from PyQt6.QtWidgets import (
 
 from manga_editor.models import TRANSPARENT_MASK_COLOR, TextBlock, normalize_mask_fill_color
 from manga_editor.builtin_fonts import register_builtin_fonts
+from manga_editor.font_library import load_user_fonts
 from manga_editor.busy import busy_dialog, run_blocking
-from manga_editor.project_io import load_project, load_combined_project, is_combined_project, load_mgt, fonts_to_pack
+from manga_editor.project_io import load_project, load_combined_project, is_combined_project, load_mgt
 from manga_editor.mgt_format import LAYER_KEY, MGT_EXTENSION, MgtArchive, is_mgt, is_mgt_path, write_mgt
 from manga_editor.dialogs import ReplaceFontDialog
 from manga_editor.reader_edit_panel import ReaderEditPanel
@@ -2508,9 +2509,8 @@ class MangaWebtoonViewer(QMainWindow):
             pages.append(payload)
         try:
             with busy_dialog(self, "Đang lưu", f"Đang ghi {os.path.basename(path)}..."):
-                fonts = fonts_to_pack([block for page in self.pages for block in page.blocks])
                 project = {"type": "combined_project", "format": "mgt", "pages": pages}
-                run_blocking(self, lambda: write_mgt(path, project, layers, fonts))
+                run_blocking(self, lambda: write_mgt(path, project, layers))
         except OSError as exc:
             QMessageBox.warning(self, "Lưu MGT", f"Không ghi được {path}:\n{exc}\n\nHãy chọn nơi lưu khác.")
             other, _ = QFileDialog.getSaveFileName(self, "Lưu project", path, "MangaText (*.mgt)")
@@ -2566,6 +2566,7 @@ if __name__ == "__main__":
     splash.show()
     splash.set_step("Đang nạp font tích hợp...", 0.3)
     register_builtin_fonts()
+    load_user_fonts()
     splash.set_step("Đang dựng giao diện đọc truyện...", 0.7)
     window = MangaWebtoonViewer()
     enable_dark_title_bar(window)

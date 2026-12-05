@@ -676,18 +676,15 @@ class EditBlockDialog(QDialog):
         family = (family or "").strip()
         if not family:
             return
-        try:
-            from PyQt6.QtGui import QFontDatabase
-            if family not in QFontDatabase.families():
-                return
-        except Exception:
-            pass
+        installed = family in QFontDatabase.families()
         idx = self.font_combo.findText(family)
         if idx < 0:
+            # A font this computer lacks still shows (and keeps) its name instead of silently becoming another font.
             self.font_combo.insertItem(0, family)
             idx = 0
         self.font_combo.setCurrentIndex(idx)
-        self.font_combo.setCurrentFont(QFont(family))
+        if installed:
+            self.font_combo.setCurrentFont(QFont(family))
 
     def on_bg_type_changed(self, index):
         """Enable/disable background controls based on selection"""

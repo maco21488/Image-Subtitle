@@ -21,7 +21,7 @@ Thứ tự ưu tiên khi mở file nén:
 4. Không có thì chỉ hiện ảnh; thanh trạng thái nhắc dùng **Tải JSON**.
 
 - Nút **Làm mới** được thay bằng **Tải JSON**: chọn tay file JSON, áp lên các trang đang mở theo tên ảnh, báo `khớp x/y trang`.
-- Font (`ttf/otf/woff`) nằm trong file nén hoặc cạnh file nén được nạp tự động.
+- Font (`ttf/otf/woff`) nằm trong file nén hoặc cạnh file nén được nạp tự động. Font của riêng bạn nhập bằng nút **Font** / **Nhập font** (xem README, mục Fonts); Editor không còn ghi font vào dự án.
 
 ## 3. Quyền truy cập bộ nhớ
 

@@ -51,7 +51,6 @@ from PyQt6.QtGui import (
     QPainterPath,
     QPolygonF,
     QImage,
-    QFontDatabase,
     QTransform,
     QShortcut,
     QKeySequence,
@@ -117,8 +116,11 @@ from .project_io import (
 )
 from . import mgt_format
 from . import style_presets, translation_prompt
+from . import auto_style
+from .auto_style_dialog import AutoStyleDialog, SCOPE_ALL, load_choice, save_choice
 from .style_gallery import StyleHotkeyFilter, hotkey_digit, is_backtick_hotkey
 from .builtin_fonts import default_font_family, register_builtin_fonts
+from .font_library import FONT_EXTENSIONS as USER_FONT_EXTENSIONS, import_fonts, load_user_fonts, missing_font_families
 from .media_import import (
     expand_media_paths,
     extract_pdf_text_pages,
@@ -151,7 +153,7 @@ from .ribbon import RibbonWidget
 from .side_panel import SidePanel
 from . import text_fx
 from . import text_layout
-from .block_text import BlockTextRenderer
+from .block_text import BlockTextRenderer, refresh_installed_families
 from .print_dialog import PrintDialog
 from .image_io import (
     load_pixmap, oriented_image_size, set_edited_page, get_edited_page, clear_edited_page, edited_pages,
@@ -303,8 +305,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         settings = QSettings("MyMangaTool", "MangaEditor")
         return settings
 
-    def show_toast(self, message, color="#2ecc71"):
-        self.statusBar.showMessage(message, 3000)
+    def show_toast(self, message, color="#2ecc71", duration=3000):
+        self.statusBar.showMessage(message, duration)
         self.statusBar.setStyleSheet(f"color: {color}; font-weight: bold;")
 
     def _show_progress_popup(self, title, label, maximum=0):
@@ -547,6 +549,16 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         scope = "TẤT CẢ TRANG" if self.edit_all_pages_mode else "TRANG HIỆN TẠI"
         self.show_toast(f"Phạm vi chỉnh sửa: {scope}", "#3498db")
 
+    def set_mask_erase(self, enabled):
+        """Switch the mask brush between draw and erase; every erase button and the cursor follow."""
+        self.mask_brush_erase = bool(enabled)
+        ribbon = getattr(self, "ribbon", None)
+        if ribbon is not None:
+            ribbon.sync_mask_erase(self.mask_brush_erase)
+        canvas = getattr(self, "canvas", None)
+        if canvas is not None:
+            canvas.update_brush_cursor()
+
     def toggle_mask_edit_mode(self, checked):
         dirty = self._mask_session_dirty
         self.mask_edit_mode = checked
@@ -565,10 +577,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 draw_btn.blockSignals(False)
         if checked:
             self._build_mask_bitmap()
-            self.mask_brush_erase = False
-            erase_btn = getattr(getattr(self, "ribbon", None), "clean_erase_btn", None)
-            if erase_btn:
-                erase_btn.setChecked(False)
+            self.set_mask_erase(False)
             self.canvas.setCursor(
                 Qt.CursorShape.CrossCursor
                 if self.mask_tool_mode in ("brush", "rect", "pen", "fill")
@@ -1391,10 +1400,11 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def select_all_textboxes(self):
         if self.mask_edit_mode:
             self.selected_mask_blocks = [b for b in self.ocr_blocks if self._block_has_mask(b)]
-        else:
-            for block in self.ocr_blocks:
-                block.selected = True
-        self.update_display()
+            self.update_display()
+            return
+        for block in self.ocr_blocks:
+            block.selected = True
+        self.on_canvas_selection_changed(switch_to_edit=True)
 
     def init_ui(self, last_lang):
         # ── Central Widget ────────────────────────────────────────
@@ -2365,6 +2375,83 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             "#2ecc71",
         )
 
+    def _auto_style_pages(self, scope):
+        """[(path, blocks)] an auto style covers: this page, or every page of the project."""
+        if scope == SCOPE_ALL:
+            return self._project_text_pages()
+        return [(self.image_path, self.ocr_blocks)] if self.image_path else []
+
+    def show_auto_style_dialog(self):
+        """Choose which saved style goes to which bubble type (Narrate / Conversation / Scream), then apply it."""
+        styles = style_presets.load_styles(self.settings)
+        if not styles:
+            self.show_toast("Chưa có style nào, hãy tạo style trước (Tạo style…).", "#e67e22")
+            return
+        if not self._auto_style_pages(SCOPE_ALL):
+            self.show_toast("Chưa có textbox nào để áp style.", "#e67e22")
+            return
+        remembered = {}
+
+        def counts(scope):
+            if scope not in remembered:
+                result = {kind: 0 for kind in auto_style.BUBBLE_TYPES}
+                result[None] = 0
+                for _path, blocks in self._auto_style_pages(scope):
+                    for kind, group in auto_style.classify_blocks(blocks).items():
+                        result[kind] += len(group)
+                remembered[scope] = result
+            return remembered[scope]
+
+        mapping, scope = load_choice(self.settings)
+        for kind in auto_style.BUBBLE_TYPES:
+            if mapping.get(kind) not in styles:  # a style that was deleted, or never chosen: try one named after the type
+                mapping[kind] = next((name for name in styles if name.casefold() == kind), "")
+        dialog = AutoStyleDialog(styles, mapping, scope, counts, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        save_choice(self.settings, dialog.mapping(), dialog.scope())
+        self.apply_auto_style(dialog.mapping(), dialog.scope())
+
+    def apply_auto_style(self, mapping, scope):
+        """Style every box by its bubble type with the styles in `mapping`; one undo step covers the whole run."""
+        styles = style_presets.load_styles(self.settings)
+        pages = self._auto_style_pages(scope)
+        affected = []
+        for path, blocks in pages:
+            groups = auto_style.classify_blocks(blocks)
+            if any(groups[kind] and mapping.get(kind) in styles for kind in auto_style.BUBBLE_TYPES):
+                affected.append(path)
+        if not affected:
+            self.show_toast("Không có textbox nào khớp loại bóng thoại đã chọn.", "#e67e22")
+            return 0
+
+        if scope == SCOPE_ALL:
+            self.save_undo_pages(affected)
+        else:
+            self.save_undo()
+        totals = {kind: 0 for kind in auto_style.BUBBLE_TYPES}
+        for path, blocks in pages:
+            if path not in affected:
+                continue
+            for kind, count in auto_style.apply_auto_style(blocks, mapping, styles, int(self.display_lang_index)).items():
+                totals[kind] += count
+            if path:
+                self.image_ocr_data[path] = blocks
+
+        if self.image_path:
+            self.ocr_blocks = self.image_ocr_data.get(self.image_path, self.ocr_blocks)
+        self.block_list_panel.update_blocks(self.ocr_blocks)
+        self.update_display()
+        ribbon = getattr(self, "ribbon", None)
+        if ribbon is not None:
+            ribbon.update_from_selection()
+        summary = ", ".join(
+            f"{auto_style.BUBBLE_LABELS[kind]} {count}" for kind, count in totals.items() if count
+        )
+        scope_label = "toàn bộ trang" if scope == SCOPE_ALL else "trang hiện tại"
+        self.show_toast(f"Auto style ({scope_label}): {summary}", "#2ecc71")
+        return sum(totals.values())
+
     def _refresh_after_text_slot_operation(self):
         if self.image_path:
             self.image_ocr_data[self.image_path] = self.ocr_blocks
@@ -3022,12 +3109,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             for block in self.ocr_blocks:
                 block.selected = False
             self.ocr_blocks[index].selected = True
+            self._sync_perspective_mode_to_selection()
             self.ribbon.update_from_selection()
             self.ribbon.switch_to_edit_tab()
             self.update_display()
 
     def on_canvas_selection_changed(self, switch_to_edit=False):
         """Sync ribbon and list panel after canvas selection is changed."""
+        self._sync_perspective_mode_to_selection()
         self.ribbon.update_from_selection()
         if self.mask_edit_mode:
             pass  # picking masks must not jump to the text tab: the text boxes are hidden
@@ -3181,11 +3270,6 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.show_toast("Hoàn thành AI OCR cho tất cả ảnh", "#2ecc71")
         self._close_progress_popup()
 
-    def _normalize_block_fonts(self, blocks):
-        """Replace legacy Windows fonts before Qt widgets attempt to render them."""
-        for block in blocks:
-            block.font_family = self._effective_font_family(block.font_family)
-
     def _fit_font_to_textbox(self, blocks):
         """Largest font size whose text fits the textbox rect itself (not the mask)."""
         for block in blocks:
@@ -3227,12 +3311,26 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def toggle_perspective_warp(self):
         self.set_perspective_warp_mode(not self.perspective_warp_mode)
 
-    def set_perspective_warp_mode(self, enabled):
+    def _sync_perspective_mode_to_selection(self):
+        """The Perspective button lights up for a selected box that has a perspective; it does not stay on after one is applied."""
+        if self.mask_edit_mode:
+            return
+        has_perspective = any(
+            block.selected and getattr(block, "perspective_enabled", False) for block in self.ocr_blocks
+        )
+        if has_perspective and not self.perspective_warp_mode:
+            self.set_perspective_warp_mode(True, auto=True)
+        elif not has_perspective and self.perspective_warp_mode and getattr(self, "_perspective_auto", False):
+            self.set_perspective_warp_mode(False, auto=True)
+
+    def set_perspective_warp_mode(self, enabled, auto=False):
+        """`auto` marks a change made by the program (selection, applying), which is silent and may be undone the same way."""
         enabled = bool(enabled)
         if enabled and not any(block.selected for block in self.ocr_blocks):
             self.show_toast("Hãy chọn ít nhất 1 text box trước khi bật Perspective Warp", "#e67e22")
             enabled = False
         self.perspective_warp_mode = enabled
+        self._perspective_auto = enabled and auto
         if enabled and self.mask_edit_mode:
             self.toggle_mask_edit_mode(False)
         ribbon_button = getattr(getattr(self, "ribbon", None), "perspective_btn", None)
@@ -3240,11 +3338,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             ribbon_button.blockSignals(True)
             ribbon_button.setChecked(enabled)
             ribbon_button.blockSignals(False)
-        self.show_toast(
-            f"Perspective Warp (Ctrl+T): {'BẬT' if enabled else 'TẮT'}"
-            + (" - kéo các nút xanh (Shift: theo trục, Ctrl: từ tâm)" if enabled else ""),
-            "#27ae60" if enabled else "#7f8c8d",
-        )
+        if not auto:
+            self.show_toast(
+                f"Perspective Warp (Ctrl+T): {'BẬT' if enabled else 'TẮT'}"
+                + (" - kéo các nút xanh (Shift: theo trục, Ctrl: từ tâm)" if enabled else ""),
+                "#27ae60" if enabled else "#7f8c8d",
+            )
         self.update_display()
 
     def reset_perspective_selected(self):
@@ -3256,6 +3355,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         for block in targets:
             block.perspective_enabled = False
             block.perspective_corners = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]
+        self._sync_perspective_mode_to_selection()
         self.update_display()
 
     def _drag_block_perspective_handle(self, block, handle, start_corners, start_pos, scene_pos, shift=False, ctrl=False):
@@ -3552,7 +3652,6 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return
         try:
             if self.image_path:
-                self._normalize_block_fonts(self.ocr_blocks)
                 self.image_ocr_data[self.image_path] = self.ocr_blocks
             self._assign_all_page_ids()
 
@@ -3562,7 +3661,6 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     if self._is_blank_project_page(path):
                         continue
                     blocks = self.image_ocr_data.get(path, [])
-                    self._normalize_block_fonts(blocks)
                     targets.append((path, blocks))
             elif self.image_path:
                 if not self._is_blank_project_page(self.image_path):
@@ -3571,7 +3669,6 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self._save_to_project_file(targets)
                 return
             saved_count = 0
-            copied_fonts = []
             failed = []
 
             archive_groups = {}
@@ -3627,14 +3724,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     json_path = os.path.splitext(pdf_path)[0] + ".json"
                     page_data = {path: self.image_ocr_data.get(path, []) for path in all_pages}
                     with self._busy("Đang lưu", f"Đang lưu project của {os.path.basename(pdf_path)}..."):
-                        _, _, copied = export_combined_project(
-                            all_pages,
-                            page_data,
-                            json_path,
-                            None,
-                            self.runtime_layout.get("fonts_dir"),
-                        )
-                    copied_fonts.extend(copied)
+                        export_combined_project(all_pages, page_data, json_path)
                     self._pdf_project_sources[pdf_path] = json_path
                     saved_count += len(all_pages)
                 except Exception as exc:
@@ -3651,8 +3741,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                         out_mgt = os.path.join(base_dir, f"{folder_name}{mgt_format.MGT_EXTENSION}")
                         image_paths_ordered = ordinary_paths
                         image_ocr_data = {p: self.image_ocr_data.get(p, []) for p in image_paths_ordered}
-                        copied, _ = self._write_project_file(out_mgt, image_paths_ordered, image_ocr_data)
-                        copied_fonts.extend(copied)
+                        self._write_project_file(out_mgt, image_paths_ordered, image_ocr_data)
                         saved_count += len(image_paths_ordered)
                     except Exception as e:
                         failed.append((base_dir, str(e)))
@@ -3660,10 +3749,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     # Fallback: save per-image JSONs
                     for path, blocks in ordinary_targets:
                         try:
-                            _, _, copied = save_project(
-                                path, blocks, self.runtime_layout.get("fonts_dir")
-                            )
-                            copied_fonts.extend(copied)
+                            save_project(path, blocks)
                             saved_count += 1
                         except Exception as e:
                             failed.append((path, str(e)))
@@ -3671,10 +3757,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 # Single image: save as before
                 for path, blocks in ordinary_targets:
                     try:
-                        _, _, copied = save_project(
-                            path, blocks, self.runtime_layout.get("fonts_dir")
-                        )
-                        copied_fonts.extend(copied)
+                        save_project(path, blocks)
                         saved_count += 1
                     except Exception as e:
                         failed.append((path, str(e)))
@@ -3690,21 +3773,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 )
             else:
                 if saved_count > 0:
-                    copied_count = len(set(copied_fonts))
-                    destination = os.path.dirname(copied_fonts[0]) if copied_fonts else ""
-                    if copied_count:
-                        self.show_toast(
-                            f"✅ Đã lưu {saved_count} trang và copy {copied_count} font vào: {destination}"
-                        )
-                    elif (archive_groups or pdf_groups) and not ordinary_targets:
+                    if (archive_groups or pdf_groups) and not ordinary_targets:
                         self.show_toast(
                             f"Đã lưu project cho {saved_count} trang PDF/archive.", "#2ecc71",
                         )
                     else:
-                        self.show_toast(
-                            f"⚠️ Đã lưu {saved_count} trang, nhưng không tìm thấy file cho font đang dùng",
-                            "#e67e22",
-                        )
+                        self.show_toast(f"✅ Đã lưu {saved_count} trang")
         except Exception as e:
             QMessageBox.critical(self, "Lỗi Lưu File", f"Không thể lưu project: {e}")
 
@@ -3735,6 +3809,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     self.image_ocr_data[img_path] = blocks
                 self._apply_mgt_layers(archive, layer_entries)
                 self.show_toast(f"✅ Tự động load project: {os.path.basename(mgt_path)}", "#2ecc71")
+                self._report_missing_fonts(block for blocks in blocks_by_path.values() for block in blocks)
             except Exception as e:
                 self.show_toast(f"Không thể tự load file .mgt: {e}", "#e67e22")
         elif legacy_json:
@@ -3747,6 +3822,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     "(Ctrl+S sẽ chuyển sang .mgt)",
                     "#2ecc71",
                 )
+                self._report_missing_fonts(block for blocks in combined_data.values() for block in blocks)
             except Exception as e:
                 self.show_toast(f"Không thể tự load project tổng hợp: {e}", "#e67e22")
 
@@ -3757,7 +3833,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         name = os.path.basename(self.project_path)
         self.statusBar.showMessage(f"Đang lưu {name}...", 0)
         try:
-            copied, _ = self._write_project_file(self.project_path, paths, page_data)
+            self._write_project_file(self.project_path, paths, page_data)
         except OSError as exc:
             self.statusBar.clearMessage()
             QMessageBox.warning(
@@ -3769,9 +3845,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         finally:
             self.statusBar.clearMessage()
         self._save_context_memory()
-        font_count = len(set(copied))
-        fonts = f" và {font_count} font" if font_count else ""
-        self.show_toast(f"✅ Đã lưu {len(paths)} trang{fonts} vào {name}", "#2ecc71")
+        self.show_toast(f"✅ Đã lưu {len(paths)} trang vào {name}", "#2ecc71")
 
     def save_project_as(self):
         """Save the project under a new name; a .mgt becomes the file Ctrl+S writes to from now on."""
@@ -3780,7 +3854,6 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return
 
         if self.image_path:
-            self._normalize_block_fonts(self.ocr_blocks)
             self.image_ocr_data[self.image_path] = self.ocr_blocks
         self._assign_all_page_ids()
 
@@ -3808,18 +3881,15 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             image_paths_ordered = [p for p in (self.image_paths or [self.image_path]) if p and not self._is_blank_project_page(p)]
             image_ocr_data = {p: self.image_ocr_data.get(p, self.ocr_blocks) for p in image_paths_ordered}
 
-            copied_fonts, layers_dropped = self._write_project_file(out_json, image_paths_ordered, image_ocr_data)
+            layers_dropped = self._write_project_file(out_json, image_paths_ordered, image_ocr_data)
             if mgt_format.is_mgt_path(out_json):
                 self.project_path = out_json
                 self._update_window_title()
             self._save_context_memory()
 
-            copied_count = len(set(copied_fonts))
-            font_msg = f" và copy {copied_count} font" if copied_count else ""
-            if layers_dropped:
-                font_msg += " (KHÔNG gồm lớp inpaint - chọn đuôi .mgt để giữ lại)"
+            layers_note = " (KHÔNG gồm lớp inpaint - chọn đuôi .mgt để giữ lại)" if layers_dropped else ""
             self.show_toast(
-                f"✅ Đã lưu file mới: {os.path.basename(out_json)}{font_msg}",
+                f"✅ Đã lưu file mới: {os.path.basename(out_json)}{layers_note}",
                 "#e67e22" if layers_dropped else "#2ecc71",
             )
         except Exception as e:
@@ -3836,22 +3906,21 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def _write_project_file(self, out_path, image_paths, image_ocr_data):
         """Write the combined project as JSON, or as a .mgt zip (JSON + inpaint layers) by the extension.
 
-        Returns (fonts copied next to the file, True when inpaint layers had to be left out).
+        Fonts are never written. Returns True when inpaint layers had to be left out.
         """
-        fonts_dir = self.runtime_layout.get("fonts_dir")
         name = os.path.basename(out_path)
         with self._busy("Đang lưu", f"Đang lưu {name}...", len(image_paths)):
             layers = {path: get_clean_layer(path) for path in image_paths if get_clean_layer(path) is not None}
             if mgt_format.is_mgt_path(out_path):
-                _, copied = export_mgt(
-                    image_paths, image_ocr_data, out_path, layers, fonts_dir,
+                export_mgt(
+                    image_paths, image_ocr_data, out_path, layers,
                     progress=self._busy_progress, run=self._run_background_call,
                 )
                 self._clean_unsaved.difference_update(image_paths)
-                return copied, False
+                return False
             self._update_progress_popup(label=f"Đang ghi {name}...", maximum=0)
-            _, _, copied = export_combined_project(image_paths, image_ocr_data, out_path, None, fonts_dir)
-            return copied, bool(layers)
+            export_combined_project(image_paths, image_ocr_data, out_path)
+            return bool(layers)
 
     def _load_clean_folder(self, paths):
         """Register inpaint layers from <folder>/inpaint/ (kept by older versions); a .mgt overrides them."""
@@ -3942,7 +4011,6 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 # Reset all existing page data, then apply newly loaded data.
                 self.image_ocr_data = {img_path: [] for img_path in self.image_paths}
                 for img_path, blocks in loaded.items():
-                    self._normalize_block_fonts(blocks)
                     self.image_ocr_data[img_path] = blocks
 
                 # Refresh current page (clear view too if this page has no loaded blocks).
@@ -3954,6 +4022,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self.show_toast(
                     f"✅ Đã load {matched}/{len(self.image_paths)} trang từ project tổng hợp"
                 )
+                self._report_missing_fonts(block for blocks in loaded.values() for block in blocks)
 
             # ── Case 2: Single-page project ───────────────────────────────────
             else:
@@ -3964,7 +4033,6 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     (self.pixmap.width(), self.pixmap.height()) if self.pixmap else None
                 )
                 self.ocr_blocks = load_project_file(path, target_size=target_size)
-                self._normalize_block_fonts(self.ocr_blocks)
                 # Determine which image this JSON belongs to (strip .json)
                 inferred_path = os.path.splitext(path)[0]
                 if os.path.exists(inferred_path):
@@ -3982,6 +4050,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     self.image_ocr_data[self.image_path] = self.ocr_blocks
                 self.block_list_panel.update_blocks(self.ocr_blocks)
                 self.update_display()
+                self._report_missing_fonts(self.ocr_blocks)
         except Exception as e:
             QMessageBox.critical(self, "Lỗi", str(e))
 
@@ -3996,7 +4065,6 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.trailing_overflow_pages = []
         self.image_ocr_data = {img_path: [] for img_path in self.image_paths}
         for img_path, blocks in blocks_by_path.items():
-            self._normalize_block_fonts(blocks)
             self.image_ocr_data[img_path] = blocks
         if self.image_path:
             self.ocr_blocks = self.image_ocr_data.get(self.image_path, [])
@@ -4007,6 +4075,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             f"✅ Đã load {len(blocks_by_path)}/{len(self.image_paths)} trang từ {os.path.basename(path)}"
             f" ({layer_count} lớp inpaint)"
         )
+        self._report_missing_fonts(block for blocks in blocks_by_path.values() for block in blocks)
 
     def _render_flat_image(self, path, blocks):
         """Render a flattened image with masking + textboxes for the given path/blocks."""
@@ -4080,20 +4149,17 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 return
 
         try:
-            copied_fonts, layers_dropped = self._write_project_file(
-                out_json, self.image_paths, self.image_ocr_data
-            )
+            layers_dropped = self._write_project_file(out_json, self.image_paths, self.image_ocr_data)
             self.leading_overflow_pages = []
             self.trailing_overflow_pages = []
-            font_status = f", copy {len(copied_fonts)} font" if copied_fonts else ", không tìm thấy file font"
             if layers_dropped:
                 self.show_toast(
-                    f"Đã xuất JSON nhưng KHÔNG gồm lớp inpaint - chọn đuôi .mgt để giữ lớp inpaint{font_status}",
+                    "Đã xuất JSON nhưng KHÔNG gồm lớp inpaint - chọn đuôi .mgt để giữ lớp inpaint",
                     "#e67e22",
                 )
             else:
                 self.show_toast(
-                    f"✅ Đã xuất {len(self.image_paths)} trang → {os.path.basename(out_json)}{font_status}"
+                    f"✅ Đã xuất {len(self.image_paths)} trang → {os.path.basename(out_json)}"
                 )
         except Exception as e:
             QMessageBox.critical(self, "Lỗi Xuất Project", str(e))
@@ -4155,17 +4221,15 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         page_blocks = {path: self.image_ocr_data.get(path, []) for path in real_paths}
         try:
             with self._busy("Đang xuất CBZ", f"Đang xuất {len(real_paths)} trang..."):
-                output, copied_fonts = export_cbz(
+                output = export_cbz(
                     real_paths,
                     page_blocks,
                     out_path,
                     cover_image_path=cover_image_path,
                     cover_page_index=cover_page_index,
-                    custom_fonts_dir=self.runtime_layout.get("fonts_dir"),
                 )
             self.show_toast(
-                f"Đã xuất {len(real_paths)} trang thành {os.path.basename(output)} "
-                f"(kèm {len(copied_fonts)} font)",
+                f"Đã xuất {len(real_paths)} trang thành {os.path.basename(output)}",
                 "#2ecc71",
             )
         except Exception as exc:
@@ -4879,19 +4943,37 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
     def _load_custom_fonts_from_resources(self):
         register_builtin_fonts()
-        fonts_dir = self.runtime_layout.get("fonts_dir", "")
-        if not fonts_dir or not os.path.isdir(fonts_dir):
+        families = load_user_fonts(self.runtime_layout.get("fonts_dir"))
+        if families:
+            self.show_toast(f"Đã nạp {len(set(families))} font của bạn", "#3498db")
+
+    def import_fonts_action(self):
+        """Tools > Import font: copy font files into the user's own font folder and use them straight away."""
+        paths, _ = QFileDialog.getOpenFileNames(
+            self, "Nhập font", "",
+            "Font (" + " ".join("*" + extension for extension in USER_FONT_EXTENSIONS) + ")",
+        )
+        if not paths:
             return
-        added = 0
-        for name in os.listdir(fonts_dir):
-            if not name.lower().endswith((".ttf", ".otf", ".ttc")):
-                continue
-            path = os.path.join(fonts_dir, name)
-            fid = QFontDatabase.addApplicationFont(path)
-            if fid != -1:
-                added += 1
-        if added:
-            self.show_toast(f"Đã nạp {added} font từ resources/fonts", "#3498db")
+        families, rejected = import_fonts(paths, self.runtime_layout.get("fonts_dir"))
+        if rejected:
+            QMessageBox.warning(self, "Nhập font", "Không đọc được:\n" + "\n".join(rejected))
+        if families:
+            refresh_installed_families()
+            self.update_display()
+            self.show_toast(f"✅ Đã nhập {len(set(families))} font: {', '.join(sorted(set(families))[:4])}", "#2ecc71", 6000)
+
+    def _report_missing_fonts(self, blocks):
+        """Name the fonts a loaded project uses that this computer lacks; their text shows in a stand-in until imported."""
+        missing = missing_font_families(blocks)
+        if missing:
+            shown = ", ".join(missing[:4]) + ("…" if len(missing) > 4 else "")
+            self.show_toast(
+                f"⚠️ Thiếu font: {shown}. Tạm hiển thị bằng {default_font_family()}; "
+                "dùng Công cụ > Nhập font để thêm font đó.",
+                "#e67e22",
+                9000,
+            )
 
     def _provider_dependency_specs(self, provider):
         """Return [(module_name, pip_name)] for each provider."""
@@ -6060,7 +6142,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 block.translations[1] = new_text
             else:
                 block.text = new_text
-            block.font_family = self._effective_font_family(dialog.font_combo.currentFont().family())
+            block.font_family = dialog.font_combo.currentFont().family() or block.font_family
             block.set_font_size(self.display_lang_index, dialog.size_spin.value())
             block.h_align = getattr(dialog.block, "h_align", getattr(block, "h_align", "center"))
             block.v_align = getattr(dialog.block, "v_align", getattr(block, "v_align", "center"))
@@ -6768,7 +6850,6 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
     def _apply_style_data_to_block(self, block, preset):
         style_presets.apply_style_to_block(block, preset, self.display_lang_index)
-        block.font_family = self._effective_font_family(block.font_family)
 
     def replace_style_across_pages(self):
         styles = self.settings.value("saved_styles", {}, type=dict)
@@ -6955,7 +7036,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         elif key == Qt.Key.Key_E and not ctrl:
             self.toggle_mask_edit_mode(not self.mask_edit_mode)
         elif key == Qt.Key.Key_X and not ctrl and self.mask_edit_mode:
-            self.mask_brush_erase = not self.mask_brush_erase
+            self.set_mask_erase(not self.mask_brush_erase)
             mode = "TẨY" if self.mask_brush_erase else "VẼ"
             self.show_toast(f"Mask mode: {mode}", "#e67e22")
         elif key == Qt.Key.Key_Return and self.mask_edit_mode:
