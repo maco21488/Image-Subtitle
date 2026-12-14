@@ -54,6 +54,8 @@ class MainActivity : AppCompatActivity() {
     @Volatile private var folderMgtUri: Uri? = null
     @Volatile private var layersDir: File? = null
     private val activeLoads = java.util.concurrent.atomic.AtomicInteger()
+    @Volatile private var pendingUpdate: UpdateInfo? = null
+    private val updateBusy = java.util.concurrent.atomic.AtomicBoolean(false)
     @Volatile private var loadToken = 0
     private val preferences by lazy { getSharedPreferences("reader", MODE_PRIVATE) }
     private val imagePattern = Regex(".*\\.(png|jpg|jpeg|webp|bmp)$", RegexOption.IGNORE_CASE)
@@ -198,6 +200,53 @@ class MainActivity : AppCompatActivity() {
                 try {
                     UserFonts.read(userFontsDir).forEach { (name, bytes) -> emitFont(name, bytes) }
                 } catch (_: Exception) {
+                }
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun getAppVersion(): String = installedVersion()
+
+        @JavascriptInterface
+        fun checkUpdate() {
+            // An exception escaping a thread kills the app; every failure is reported to the page instead.
+            Thread {
+                val result = JSONObject()
+                try {
+                    val info = AppUpdate.fetchLatest()
+                    pendingUpdate = info
+                    result.put("tag", info.tag).put("notes", info.notes).put("pageUrl", info.pageUrl)
+                        .put("hasApk", info.apkUrl.isNotEmpty())
+                        .put("newer", AppUpdate.isNewer(info.tag, installedVersion()))
+                } catch (error: Exception) {
+                    result.put("error", error.message ?: "Không kiểm tra được cập nhật.")
+                }
+                emit("onUpdateInfo", result.toString())
+            }.start()
+        }
+
+        @JavascriptInterface
+        fun installUpdate() {
+            val info = pendingUpdate ?: return
+            if (info.apkUrl.isEmpty() || !updateBusy.compareAndSet(false, true)) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                updateBusy.set(false)
+                runOnUiThread {
+                    startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:$packageName")))
+                }
+                emit("onUpdateInstall", "permission", "Hãy cho phép MangaReader cài ứng dụng, quay lại rồi bấm Cập nhật lần nữa.")
+                return
+            }
+            Thread {
+                try {
+                    val apk = File(cacheDir, "reader/update.apk")
+                    AppUpdate.download(info, apk) { emit("onUpdateProgress", it.toString()) }
+                    runOnUiThread { launchInstaller(apk) }
+                    emit("onUpdateInstall", "ready", "")
+                } catch (error: Exception) {
+                    emit("onUpdateInstall", "error", error.message ?: "Cập nhật thất bại.")
+                } finally {
+                    updateBusy.set(false)
                 }
             }.start()
         }
@@ -810,6 +859,24 @@ class MainActivity : AppCompatActivity() {
         }
         filePathCallback?.onReceiveValue(uris)
         filePathCallback = null
+    }
+
+    private fun installedVersion(): String = try {
+        packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
+    } catch (_: Exception) {
+        "0"
+    }
+
+    private fun launchInstaller(apk: File) {
+        val uri = FileProvider.getUriForFile(this, "$packageName.files", apk)
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            })
+        } catch (_: Exception) {
+            Toast.makeText(this, "Không mở được trình cài đặt. Hãy tải APK thủ công từ trang GitHub.", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun emit(function: String, vararg args: String) {

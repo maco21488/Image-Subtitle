@@ -9,6 +9,8 @@ from .image_io import get_clean_layer, load_pixmap
 from .mgt_format import LAYER_DIR, LAYER_KEY, MGT_EXTENSION, MgtArchive, encode_layer, layer_entry, write_mgt
 from .media_import import ARCHIVE_EXTENSIONS, IMAGE_EXTENSIONS, PDF_EXTENSIONS
 
+RENDERED_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")  # formats `encode_page_image` writes as named
+
 
 def save_project(image_path, blocks):
     if not image_path:
@@ -152,11 +154,17 @@ def export_cbz(
     out_cbz_path,
     cover_image_path=None,
     cover_page_index=None,
+    render_page=None,
+    progress=None,
 ):
     """Bundle page images and the combined JSON into a CBZ archive; fonts are never included.
 
     The selected loaded page is moved to the first archive page. An external
     cover image is included as an additional first page with no OCR blocks.
+
+    With `render_page` (path, blocks -> QImage/QPixmap) the pages that have text boxes or an inpaint layer are stored
+    as rendered images and no JSON is written; the other pages and the cover are stored as they are.
+    `progress(done, total)` is called after each page.
     """
     if not image_paths:
         raise ValueError("Không có trang ảnh để xuất CBZ")
@@ -200,8 +208,13 @@ def export_cbz(
             if pixmap.isNull():
                 raise ValueError(f"Không đọc được ảnh trang: {image_path}")
             suffix = os.path.splitext(image_path)[1].lower() or ".jpg"
-            filename = f"{output_index:04d}_{os.path.basename(image_path)}"
             blocks = image_ocr_data.get(image_path, [])
+            stem = os.path.splitext(os.path.basename(image_path))[0]
+            if render_page is not None and (blocks or get_clean_layer(image_path)) and suffix not in RENDERED_SUFFIXES:
+                suffix = ".png"  # the renderer only writes these formats
+                filename = f"{output_index:04d}_{stem}{suffix}"
+            else:
+                filename = f"{output_index:04d}_{os.path.basename(image_path)}"
             staged_pages.append((filename, image_path, blocks))
             combined["pages"].append({
                 "filename": filename,
@@ -214,8 +227,14 @@ def export_cbz(
             json.dump(combined, file, ensure_ascii=False, indent=2)
 
         with zipfile.ZipFile(out_cbz_path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-            for filename, source_path, _ in staged_pages:
-                if get_clean_layer(source_path) is not None:
+            for done, (filename, source_path, blocks) in enumerate(staged_pages, start=1):
+                if render_page is not None and (blocks or get_clean_layer(source_path)):
+                    rendered = render_page(source_path, blocks)
+                    if rendered is None:
+                        raise ValueError(f"Không render được trang: {source_path}")
+                    image = rendered.toImage() if hasattr(rendered, "toImage") else rendered
+                    archive.writestr(filename, encode_page_image(image, os.path.splitext(filename)[1]))
+                elif get_clean_layer(source_path) is not None:
                     # The page file itself is never edited, so the inpainted area is baked into the CBZ copy.
                     archive.writestr(
                         filename,
@@ -223,7 +242,10 @@ def export_cbz(
                     )
                 else:
                     archive.write(source_path, arcname=filename)
-            archive.write(staged_json, arcname=f"{base_name}.json")
+                if progress:
+                    progress(done, len(staged_pages))
+            if render_page is None:
+                archive.write(staged_json, arcname=f"{base_name}.json")
 
     return out_cbz_path
 
@@ -314,7 +336,7 @@ def export_mgt(image_paths, image_ocr_data, out_path, layers, progress=None, run
 def encode_page_image(image, suffix):
     """Bytes of a QImage in the format its file extension names (PNG when unknown)."""
     suffix = suffix.lower()
-    fmt, quality = {".jpg": ("JPEG", 95), ".jpeg": ("JPEG", 95), ".webp": ("WEBP", 95)}.get(suffix, ("PNG", -1))
+    fmt, quality = {".jpg": ("JPEG", 100), ".jpeg": ("JPEG", 100), ".webp": ("WEBP", 100)}.get(suffix, ("PNG", -1))
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buffer, fmt, quality):

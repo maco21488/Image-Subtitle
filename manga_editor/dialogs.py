@@ -79,6 +79,14 @@ class CbzCoverDialog(QDialog):
         if self.page_list.count():
             self.page_list.setCurrentRow(0)
 
+        mode_row = QHBoxLayout()
+        mode_row.addWidget(QLabel("Kiểu xuất:"))
+        self.mode_combo = QComboBox()
+        self.mode_combo.addItem("Ảnh gốc + file JSON (sửa tiếp được)", False)
+        self.mode_combo.addItem("Ảnh đã render (như Xuất ảnh, không kèm text)", True)
+        mode_row.addWidget(self.mode_combo, 1)
+        layout.addLayout(mode_row)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
@@ -119,7 +127,9 @@ class CbzCoverDialog(QDialog):
 
     def values(self):
         item = self.page_list.currentItem()
-        return item.data(Qt.ItemDataRole.UserRole) if item is not None else {}
+        values = dict(item.data(Qt.ItemDataRole.UserRole)) if item is not None else {}
+        values["render_images"] = bool(self.mode_combo.currentData())
+        return values
 
 
 class EditBlockDialog(QDialog):

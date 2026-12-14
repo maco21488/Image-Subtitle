@@ -36,9 +36,15 @@ def refresh_installed_families():
     _families = (0.0, frozenset())
 
 
-def raster_scale(zoom):
-    """Resolution of the cached glow/outline rasters: the zoom in eighth-octave steps, so text stays sharp without a rebuild per zoom tick."""
+def raster_scale(zoom, exact=False):
+    """Resolution of the cached glow/outline rasters.
+
+    Coarse eighth-octave steps while the zoom is changing, so text does not rebuild on every tick; `exact` once it has
+    settled, so the raster is drawn 1:1 on screen and stays sharp.
+    """
     zoom = max(0.25, min(4.0, float(zoom)))
+    if exact:
+        return zoom
     return 2.0 ** (round(math.log2(zoom) * 8) / 8)
 
 
@@ -46,6 +52,29 @@ class BlockTextRenderer:
     """Mixin: the owner provides `zoom_factor`, `display_lang_index`, `_vector_scale`, and may override the hooks below."""
 
     # ── hooks the editor and the Reader override ────────────────────────────────
+
+    def _raster_scale(self):
+        """Pixels per image pixel of the cached rasters: the screen's own, so they are drawn 1:1 and stay sharp."""
+        if self._vector_scale:
+            return raster_scale(self._vector_scale)
+        state = self.__dict__
+        ratio = state.get("_device_ratio", 1.0)
+        return raster_scale(self.zoom_factor * ratio, exact=state.get("_exact_raster", False))
+
+    @staticmethod
+    def _draw_raster(painter, pos, image, scale):
+        """Draw a cached raster built at `scale` pixels per image pixel at its image-space position `pos`.
+
+        Drawn 1:1 on whole device pixels when the painter allows it, so the glyph edges are not resampled.
+        """
+        device = painter.deviceTransform()
+        plain = (QTransform.TransformationType.TxNone, QTransform.TransformationType.TxTranslate, QTransform.TransformationType.TxScale)
+        if device.type() in plain and abs(device.m11() - scale) < 1e-3 and abs(device.m22() - scale) < 1e-3:
+            inverse, invertible = device.inverted()
+            if invertible:
+                mapped = device.map(pos)
+                pos = inverse.map(QPointF(round(mapped.x()), round(mapped.y())))
+        painter.drawImage(QRectF(pos.x(), pos.y(), image.width() / scale, image.height() / scale), image)
 
     def _inline_document(self, block):
         """(document, rich, cache key) of a box being typed in, or None."""
@@ -288,7 +317,7 @@ class BlockTextRenderer:
             painter.restore()
             return
 
-        scale = raster_scale(vector or self.zoom_factor)
+        scale = self._raster_scale()
         pad = glow * 2 + outline + 4
         # Room for text that overflows the box, which would otherwise be cut at the raster edge.
         extra_w = int(math.ceil(max(0.0, doc.idealWidth() - avail)))
@@ -343,7 +372,9 @@ class BlockTextRenderer:
             result.setDevicePixelRatio(scale)
             return result
 
-        painter.drawImage(QPointF(r.x() - xpad, r.y() - pad), self._fx_cache_get(key, build, scale))
+        self._draw_raster(
+            painter, QPointF(r.x() - xpad, r.y() - pad), self._fx_cache_get(key, build, scale), scale,
+        )
 
     @staticmethod
     def _stroke_outside(painter, path, color, width):
@@ -393,7 +424,7 @@ class BlockTextRenderer:
         font = self._make_block_font(block)
         vector = self._vector_scale
         opacity = max(0.0, min(1.0, float(getattr(block, "text_opacity", 1.0))))
-        scale = raster_scale(vector or self.zoom_factor)
+        scale = self._raster_scale()
         round_pen = (Qt.PenStyle.SolidLine, Qt.PenCapStyle.RoundCap, Qt.PenJoinStyle.RoundJoin)
 
         def glow_image(path, bounds, pad):
@@ -479,7 +510,7 @@ class BlockTextRenderer:
         entry = self._fx_cache_get(key, build, scale)
         if entry is not None:
             image, dx, dy = entry
-            painter.drawImage(QPointF(r.x() + dx, r.y() + dy), image)
+            self._draw_raster(painter, QPointF(r.x() + dx, r.y() + dy), image, scale)
 
     # ── paths for vertical and warped text ──────────────────────────────────────
 

@@ -3,6 +3,14 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// manga_editor/version.py is the one place the release version is set (v1.2.3 -> versionCode 10203).
+val appVersion = rootDir.resolve("../manga_editor/version.py").takeIf { it.exists() }
+    ?.let { Regex("""APP_VERSION\s*=\s*"([^"]+)"""").find(it.readText())?.groupValues?.get(1) }
+    ?: "0.0.1"
+val appVersionCode = appVersion.split('.').map { it.toIntOrNull() ?: 0 }.let { parts ->
+    parts.getOrElse(0) { 0 } * 10000 + parts.getOrElse(1) { 0 } * 100 + parts.getOrElse(2) { 0 }
+}
+
 android {
     namespace = "com.mangareader.android"
     compileSdk = 34
@@ -11,8 +19,8 @@ android {
         applicationId = "com.mangareader.android"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersionCode
+        versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -2525,6 +2525,20 @@ class MangaWebtoonViewer(QMainWindow):
         self.update_ui_state()
         self.statusBar().showMessage(f"Đã lưu {len(self.pages)} trang → {os.path.basename(path)}", 3000)
 
+    def _update_controller(self):
+        if getattr(self, "_updates", None) is None:
+            from manga_editor.update_ui import UpdateController
+            from manga_editor.updater import reader_target
+
+            self._updates = UpdateController(self, QSettings("MyMangaTool", "MangaReader"), reader_target())
+        return self._updates
+
+    def check_for_updates(self):
+        self._update_controller().check_now()
+
+    def schedule_update_check(self):
+        self._update_controller().schedule_auto_check()
+
     def closeEvent(self, event):
         self._save_reading_position()
         if self._thumb_loader is not None:
@@ -2560,6 +2574,9 @@ if __name__ == "__main__":
     app = QApplication(sys.argv)
     apply_app_icon(app, READER_ICON, READER_APP_ID)
     apply_app_theme(app)
+    from manga_editor.updater import cleanup_reader_leftovers, reader_install_supported
+    if reader_install_supported():
+        cleanup_reader_leftovers()  # the exe an earlier update renamed aside
     from manga_editor.splash import LoadingSplash
 
     splash = LoadingSplash()
@@ -2572,5 +2589,6 @@ if __name__ == "__main__":
     enable_dark_title_bar(window)
     window.showMaximized()
     splash.finish(window)
+    window.schedule_update_check()
     sys.exit(app.exec())
 

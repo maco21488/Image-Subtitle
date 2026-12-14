@@ -153,6 +153,8 @@ class TextEffectTests(unittest.TestCase):
         stub._make_block_font = lambda block: MangaEditorPro._make_block_font(stub, block)
         stub._cache_holder = lambda: stub
         stub._fx_cache_get = lambda *args, **kwargs: MangaEditorPro._fx_cache_get(stub, *args, **kwargs)
+        stub._raster_scale = lambda: MangaEditorPro._raster_scale(stub)
+        stub._draw_raster = MangaEditorPro._draw_raster
         stub._alpha_channel = MangaEditorPro._alpha_channel
         stub._alpha_to_image = MangaEditorPro._alpha_to_image
         stub._glow_alpha = MangaEditorPro._glow_alpha

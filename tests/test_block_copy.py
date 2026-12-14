@@ -260,19 +260,17 @@ class CtrlDragTests(unittest.TestCase):
         self.assertEqual(len(self.host.ocr_blocks), 1)
         self.assertFalse(self.block.selected)
 
-    def test_the_first_click_on_an_unselected_box_only_selects_it(self):
+    def test_the_first_press_on_an_unselected_box_selects_it_and_a_long_drag_moves_it(self):
         self.block.selected = False
         self.drag(ctrl=False)
         self.assertTrue(self.block.selected)
-        self.assertEqual((self.block.rect.x(), self.block.rect.y()), (100, 100))
-        self.host.save_undo.assert_not_called()
-
-    def test_dragging_moves_it_on_the_next_press(self):
-        self.block.selected = False
-        self.drag(ctrl=False)
-        self.drag(ctrl=False)
         self.assertEqual((self.block.rect.x(), self.block.rect.y()), (200, 200))
 
+    def test_a_click_on_an_unselected_box_selects_it_without_moving_it(self):
+        self.block.selected = False
+        self.drag(ctrl=False, dx=2, dy=2)
+        self.assertTrue(self.block.selected)
+        self.assertEqual((self.block.rect.x(), self.block.rect.y()), (100, 100))
     def test_a_click_with_a_little_jitter_does_not_move_the_box(self):
         self.drag(ctrl=False, dx=1, dy=1)
         self.assertEqual((self.block.rect.x(), self.block.rect.y()), (100, 100))
@@ -281,6 +279,16 @@ class CtrlDragTests(unittest.TestCase):
         self.drag(ctrl=False, dx=60, dy=0)
         self.assertEqual(self.block.rect.x(), 160)
 
+    def test_right_click_menu_is_off_while_editing_masks(self):
+        from PyQt6.QtCore import QPoint
+
+        with mock.patch("manga_editor.canvas.QMenu") as menu:
+            self.canvas.show_context_menu(QPoint(130, 115))
+            menu.assert_called_once()
+            menu.reset_mock()
+            self.host.mask_edit_mode = True
+            self.canvas.show_context_menu(QPoint(130, 115))
+            menu.assert_not_called()
 
 class FillToolTests(unittest.TestCase):
     def test_click_fills_the_closed_area_and_right_click_erases_it(self):

@@ -48,6 +48,7 @@ def main():
     splash.set_step("Sắp xong...", 1.0)
     window.showMaximized()
     splash.finish(window)
+    window.schedule_update_check()
     sys.exit(app.exec())
 
 

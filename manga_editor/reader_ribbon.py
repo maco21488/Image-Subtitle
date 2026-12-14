@@ -109,6 +109,10 @@ class ReaderRibbon(QTabWidget):
             self._build_mode_strip(),
             self._build_display_strip(),
             tool_button("help", "Phím tắt", viewer.show_shortcuts, desc="Xem danh sách phím tắt"),
+            tool_button(
+                "sync", "Kiểm tra cập nhật", viewer.check_for_updates,
+                desc="Tìm bản mới trên GitHub và cài đặt ngay trong ứng dụng",
+            ),
             self.collapse_btn,
             spacing=8,
         )

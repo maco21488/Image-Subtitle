@@ -4,6 +4,8 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
+import numpy as np
+
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PyQt6.QtCore import QRectF
@@ -103,6 +105,89 @@ class PerspectiveIndicatorTests(unittest.TestCase):
         self.assertTrue(win.perspective_warp_mode)
         win.reset_perspective_selected()
         self.assertFalse(win.perspective_warp_mode)
+
+
+class MaskToolSwitchTests(unittest.TestCase):
+    def _stub(self, blocks):
+        stub = SimpleNamespace(
+            mask_bitmap=np.zeros((200, 300), np.uint8), ocr_blocks=blocks, image_path="p.png", image_ocr_data={},
+            _inpaint_cache=None, _assign_page_ids=mock.Mock(), block_list_panel=mock.Mock(), pixmap=None,
+            ocr_manager=mock.Mock(), _mask_target="text", _mask_session_dirty=False, undo_stack=[], redo_stack=[],
+            save_undo=mock.Mock(), zoom_factor=1.0, show_masking=True, image_only_mode=False,
+        )
+        for name in (
+            "_commit_mask_bitmap_edits", "_apply_mask_bitmap", "_purge_mask_history", "hit_test_mask_region",
+            "masks_interactive", "_block_has_mask", "_mask_region_bounds", "resize_mask_by",
+        ):
+            setattr(stub, name, types.MethodType(getattr(MangaEditorPro, name), stub))
+        stub.mask_edit_mode, stub.mask_tool_mode, stub.selected_mask_blocks = True, "brush", []
+        stub.show_toast, stub.update_display = mock.Mock(), mock.Mock()
+        stub.save_mask_undo = mock.Mock()
+        return stub
+
+    def test_a_stroke_just_painted_can_be_picked_once_the_move_tool_is_chosen(self):
+        from PyQt6.QtCore import QPointF
+
+        stub = self._stub([TextBlock(QRectF(10, 10, 40, 40), "a")])
+        stub.mask_bitmap[100:140, 150:230] = 255
+        stub._mask_session_dirty = True
+        self.assertEqual(stub.hit_test_mask_region(QPointF(190, 120))[0], None)
+
+        stub._commit_mask_bitmap_edits()
+
+        block, corner = stub.hit_test_mask_region(QPointF(190, 120))
+        self.assertIsNotNone(block)
+        self.assertEqual(corner, -1)
+        stub.save_undo.assert_called_once()
+        self.assertFalse(stub._mask_session_dirty)
+
+    def test_nothing_is_applied_when_no_stroke_was_painted(self):
+        stub = self._stub([TextBlock(QRectF(10, 10, 40, 40), "a")])
+        stub._commit_mask_bitmap_edits()
+        stub.save_undo.assert_not_called()
+
+    def test_expanding_and_shrinking_the_page_mask_by_pixels(self):
+        stub = self._stub([])
+        stub.mask_bitmap[80:120, 100:200] = 255
+        before = int(stub.mask_bitmap.sum())
+
+        stub.resize_mask_by(5)
+        self.assertTrue(stub.mask_bitmap[76, 150] and not stub.mask_bitmap[70, 150])
+        self.assertGreater(int(stub.mask_bitmap.sum()), before)
+        self.assertTrue(stub._mask_session_dirty)
+        stub.save_mask_undo.assert_called_once()
+
+        stub.resize_mask_by(-5)
+        self.assertEqual(int(stub.mask_bitmap.sum()), before)
+        stub.resize_mask_by(-30)  # thicker than the stroke: it vanishes
+        self.assertEqual(int(stub.mask_bitmap.sum()), 0)
+
+    def test_the_selected_mask_alone_changes_with_the_move_tool(self):
+        picked = TextBlock(QRectF(100, 80, 100, 40), "a")
+        picked.mask_rects = [[100, 80, 100, 40]]
+        picked.mask_polygons = [[[100, 80], [200, 80], [200, 120], [100, 120]]]
+        other = TextBlock(QRectF(10, 150, 40, 30), "b")
+        other.mask_rects = [[10, 150, 40, 30]]
+        other.mask_polygons = [[[10, 150], [50, 150], [50, 180], [10, 180]]]
+        stub = self._stub([picked, other])
+        stub.mask_bitmap[80:120, 100:200] = 255
+        stub.mask_bitmap[150:180, 10:50] = 255
+        stub.mask_tool_mode = "move"
+        stub.selected_mask_blocks = [picked]
+
+        stub.resize_mask_by(4)
+
+        self.assertTrue(stub.mask_bitmap[77, 150])
+        self.assertFalse(stub.mask_bitmap[146, 30])  # the other mask is untouched
+        self.assertEqual(max(p[1] for poly in picked.mask_polygons for p in poly), 123)  # applied to the block too
+        self.assertEqual(max(p[1] for poly in other.mask_polygons for p in poly), 179)
+
+    def test_nothing_happens_outside_the_mask_edit_mode(self):
+        stub = self._stub([])
+        stub.mask_bitmap[80:120, 100:200] = 255
+        stub.mask_edit_mode = False
+        stub.resize_mask_by(5)
+        self.assertEqual(int(stub.mask_bitmap.sum()), 255 * 40 * 100)
 
 
 if __name__ == "__main__":

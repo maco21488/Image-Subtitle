@@ -660,6 +660,32 @@ window.onNativeProject = onNativeProject;
 window.onNativeImage = onNativeImage;
 window.onNativeError = (message) => setStatus(message);
 window.onNativeNotice = (message) => setStatus(message);
+// The update button first checks GitHub, then (when a newer APK exists) turns into the install button.
+const libraryUpdateBtn = document.getElementById('libraryUpdateBtn');
+let updateReady = false;
+window.onUpdateInfo = (json) => {
+  const info = JSON.parse(json);
+  libraryUpdateBtn.disabled = false;
+  if (info.error) { setStatus(info.error); return; }
+  const current = window.AndroidBridge?.getAppVersion?.() || '';
+  if (!info.newer) { setStatus(`Đang dùng bản mới nhất (${current}).`); return; }
+  if (!info.hasApk) { setStatus(`Bản ${info.tag} chưa có file APK.`); return; }
+  updateReady = true;
+  libraryUpdateBtn.textContent = `Cài ${info.tag}`;
+  setStatus(`Có bản ${info.tag} (đang dùng ${current}). Bấm "Cài ${info.tag}" để tải và cài đặt.`);
+};
+window.onUpdateProgress = (percent) => setStatus(`Đang tải bản cập nhật... ${percent}%`);
+window.onUpdateInstall = (status, message) => {
+  libraryUpdateBtn.disabled = false;
+  setStatus(status === 'ready' ? 'Đã tải xong. Làm theo hướng dẫn của Android để cài đặt.' : message);
+};
+function onUpdateButton() {
+  const bridge = window.AndroidBridge;
+  if (!bridge?.checkUpdate) { setStatus('Chỉ cập nhật được trong ứng dụng Android.'); return; }
+  libraryUpdateBtn.disabled = true;
+  if (updateReady) { setStatus('Đang tải bản cập nhật...'); bridge.installUpdate(); }
+  else { setStatus('Đang kiểm tra cập nhật...'); bridge.checkUpdate(); }
+}
 // Scans and cover generation report in bursts; redraw the library at most every 400 ms.
 let libraryRefreshTimer = null;
 window.onNativeLibraryChanged = () => {
@@ -1323,6 +1349,7 @@ function attachLibraryEvents() {
   });
   document.getElementById('libraryOpenFolderBtn').addEventListener('click', () => folderPicker.click());
   document.getElementById('libraryImportFontBtn').addEventListener('click', requestFontImport);
+  libraryUpdateBtn.addEventListener('click', onUpdateButton);
   document.getElementById('libraryAddFolderBtn').addEventListener('click', () => {
     if (window.AndroidBridge?.addLibraryFolder) window.AndroidBridge.addLibraryFolder(); else setStatus('Chỉ thêm được thư mục trong ứng dụng Android.');
   });

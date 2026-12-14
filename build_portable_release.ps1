@@ -1,11 +1,16 @@
 param(
-    [string]$Version = "v0.1.0"
+    [string]$Version = ""
 )
 
 # Stages release\MangaEditor with only the files the app needs; MangaEditor.exe downloads Python and the
 # AI packages on first launch.
 $ErrorActionPreference = "Stop"
 $root = $PSScriptRoot
+
+# The version the updater compares against lives in manga_editor\version.py.
+$appVersion = [regex]::Match((Get-Content -LiteralPath (Join-Path $root "manga_editor\version.py") -Raw), 'APP_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
+if (-not $Version) { $Version = "v$appVersion" }
+if ($Version.TrimStart("v") -ne $appVersion) { throw "Version $Version does not match APP_VERSION $appVersion in manga_editor\version.py" }
 $stage = Join-Path $root "release\MangaEditor"
 $app = Join-Path $stage "app"
 

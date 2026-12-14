@@ -80,7 +80,7 @@ class MangaScrollArea(QScrollArea):
 
 
 class MangaCanvas(QLabel):
-    MOVE_THRESHOLD = 4  # screen pixels of drag before a press on a box starts moving it
+    MOVE_THRESHOLD = 8  # screen pixels of drag before a press on a box starts moving it
     def __init__(self, parent):
         super().__init__(parent)
         self.app = parent
@@ -182,7 +182,7 @@ class MangaCanvas(QLabel):
         return editor.handle_mouse(kind, self._to_image_pos(event.position()), event)
 
     def show_context_menu(self, pos):
-        if not self.app.boxes_interactive():
+        if not self.app.boxes_interactive() or self.app.mask_edit_mode:
             return
         real_pos = self._to_image_pos(pos)
         target_block = None
@@ -428,7 +428,6 @@ class MangaCanvas(QLabel):
         half = h_size / 2.0
         stem_len = 18.0
         ctrl = bool(event.modifiers() & Qt.KeyboardModifier.ControlModifier)
-        select_only = False  # the first click on a box only selects it; dragging moves it from the next press
         for block in reversed(self.app.ocr_blocks):
             inv, ok = self.get_transform(block).inverted()
             if not ok:
@@ -473,13 +472,9 @@ class MangaCanvas(QLabel):
                         for item in self.app.ocr_blocks:
                             item.selected = False
                         block.selected = True
-                        select_only = True
                 break
         if hit:
-            if event.button() == Qt.MouseButton.LeftButton and select_only:
-                self.active_block = None
-                self.op_mode = None
-            elif event.button() == Qt.MouseButton.LeftButton:
+            if event.button() == Qt.MouseButton.LeftButton:
                 self.app.save_undo()
                 self._move_origin, self._move_started = event.pos(), False
             else:

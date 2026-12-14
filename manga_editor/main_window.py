@@ -235,6 +235,13 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self._mask_repaint_pending = False
         self._inline_preview_pending = False
         self._vector_scale = None  # device dots per image pixel while painting a PDF/printer page, else None
+        self._device_ratio = 1.0  # device pixels per canvas pixel of the current preview
+        self._exact_raster = False  # True once the zoom has settled: text rasters are then built at the screen's exact scale
+        self._raster_key = None
+        self._raster_timer = QTimer(self)
+        self._raster_timer.setSingleShot(True)
+        self._raster_timer.setInterval(180)
+        self._raster_timer.timeout.connect(self._settle_raster)
         self._mask_session_dirty = False  # brush/rect edits not yet applied to the blocks
         self._selected_mask_blocks = []  # blocks whose masks are selected in move/resize tool
         self.move_scope_mode = "textbox"  # both | mask | textbox
@@ -661,6 +668,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         mode = str(mode).lower()
         if mode not in ("brush", "rect", "pen", "fill", "move", "resize"):
             mode = "brush"
+        if mode in ("move", "resize") and self.mask_edit_mode:
+            self._commit_mask_bitmap_edits()
         self.mask_tool_mode = mode
         self._pen_nodes = []
         self._pen_hover = None
@@ -681,6 +690,57 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         tool_labels = {"rect": "Rect", "brush": "Brush", "pen": "Pen", "fill": "Fill", "move": "Di chuyển", "resize": "Resize"}
         self.show_toast(f"Mask tool: {tool_labels.get(mode, mode)}", "#e67e22")
         self.update_display()
+
+    def _commit_mask_bitmap_edits(self):
+        """Brush/pen/rect/fill only paint the bitmap; move/resize act on blocks, so hand the strokes to the blocks first."""
+        if self.mask_bitmap is None or self._mask_target == "clean" or not self._mask_session_dirty:
+            return
+        self._purge_mask_history()
+        self.save_undo()
+        self._apply_mask_bitmap()
+
+    def resize_mask_by(self, pixels):
+        """Grow (pixels > 0) or shrink (< 0) the mask: the selected masks with the move/resize tool, else the whole page."""
+        pixels = int(pixels)
+        if not self.mask_edit_mode or self.mask_bitmap is None:
+            self.show_toast("Bật chế độ sửa Mask để thu/nở mask.", "#e67e22")
+            return
+        if pixels == 0:
+            return
+        by_selection = self.mask_tool_mode in ("move", "resize") and self._mask_target != "clean"
+        selected = [b for b in self.selected_mask_blocks if self._block_has_mask(b)] if by_selection else []
+        if by_selection and not selected:
+            self.show_toast("Chọn mask bằng công cụ Di chuyển/Resize để thu/nở.", "#e67e22")
+            return
+        if selected:
+            self._commit_mask_bitmap_edits()
+            region = np.zeros_like(self.mask_bitmap)
+            for block in selected:
+                for poly in getattr(block, "mask_polygons", []) or []:
+                    if len(poly) >= 3:
+                        cv2.fillPoly(region, [np.array(poly, dtype=np.int32).reshape(-1, 1, 2)], 255)
+                for x, y, w, h in block.mask_rects:
+                    cv2.rectangle(region, (int(x), int(y)), (int(x + w), int(y + h)), 255, -1)
+            _, labels = cv2.connectedComponents(self.mask_bitmap)
+            touched = np.unique(labels[(region > 0) & (self.mask_bitmap > 0)])
+            part = np.where(np.isin(labels, touched[touched > 0]), 255, 0).astype(np.uint8)
+        else:
+            part = self.mask_bitmap.copy()
+        if not part.any():
+            self.show_toast("Không có mask để thu/nở.", "#e67e22")
+            return
+        size = 2 * abs(pixels) + 1
+        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+        changed = cv2.dilate(part, kernel) if pixels > 0 else cv2.erode(part, kernel)
+        if not by_selection:
+            self.save_mask_undo()
+        self.mask_bitmap = np.where(part > 0, 0, self.mask_bitmap).astype(np.uint8)
+        self.mask_bitmap = np.maximum(self.mask_bitmap, changed)
+        self._mask_session_dirty = True
+        if by_selection:
+            self._commit_mask_bitmap_edits()
+        self.update_display()
+        self.show_toast(f"Mask {'nở' if pixels > 0 else 'thu'} {abs(pixels)} px", "#e67e22")
 
     def pen_close_hit(self, pos):
         """True when `pos` is on the first anchor of a path that already has enough points to close."""
@@ -1396,6 +1456,20 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def show_shortcuts(self):
         dialog = ShortcutsDialog(self)
         dialog.exec()
+
+    def _update_controller(self):
+        if getattr(self, "_updates", None) is None:
+            from .update_ui import UpdateController
+            from .updater import editor_target
+
+            self._updates = UpdateController(self, self.settings, editor_target())
+        return self._updates
+
+    def check_for_updates(self):
+        self._update_controller().check_now()
+
+    def schedule_update_check(self):
+        self._update_controller().schedule_auto_check()
 
     def select_all_textboxes(self):
         if self.mask_edit_mode:
@@ -2155,6 +2229,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if current is not None:
                 target.append(current)
             self.mask_bitmap = cv2.imdecode(snapshot["mask_bitmap"], cv2.IMREAD_GRAYSCALE)
+            self._mask_session_dirty = True
             self.update_display()
             return
         if "pages" in snapshot:
@@ -2665,6 +2740,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.reading_positions.save(source[0], source[1], self.current_image_index, 0.0, len(self.image_paths))
 
     def _on_scroll_page_requested(self, direction):
+        if self.mask_edit_mode:  # turning the page here would drop the mask being edited
+            return
         next_index = self.current_image_index + direction
         if 0 <= next_index < len(self.image_paths):
             self.thumbnail_panel.select_image(next_index)
@@ -3432,6 +3509,20 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 scene_rect = scene_rect.united(self._block_scene_rect(block))
         return scene_rect.adjusted(-24, -24, 24, 24)
 
+    def _preview_device_ratio(self, width, height):
+        """Device pixels per canvas pixel: the screen's, so the preview is not stretched; lowered for very large previews."""
+        ratio = max(1.0, float(self.devicePixelRatioF()))
+        limit = 60_000_000  # device pixels of one preview
+        if width * height * ratio * ratio > limit:
+            ratio = max(1.0, math.sqrt(limit / float(width * height)))
+        return ratio
+
+    def _settle_raster(self):
+        """The zoom stopped changing: rebuild the text rasters at the exact screen scale so they are sharp."""
+        self._exact_raster = True
+        if self.pixmap is not None:
+            self.update_display()
+
     def _prepare_preview_surface(self, base_image):
         scene_rect = self._preview_scene_rect()
         if self._center_image_on_next_display and hasattr(self, "scroll") and self.zoom_factor > 0:
@@ -3447,7 +3538,15 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         )
         width = max(1, int(round(scene_rect.width() * self.zoom_factor)))
         height = max(1, int(round(scene_rect.height() * self.zoom_factor)))
-        preview = QPixmap(width, height)
+        ratio = self._preview_device_ratio(width, height)
+        key = (round(self.zoom_factor, 4), round(ratio, 4))
+        self._device_ratio = ratio
+        if key != self._raster_key:
+            self._raster_key = key
+            self._exact_raster = False
+            self._raster_timer.start()
+        preview = QPixmap(math.ceil(width * ratio), math.ceil(height * ratio))
+        preview.setDevicePixelRatio(ratio)
         preview.fill(Qt.GlobalColor.transparent)
 
         painter = QPainter(preview)
@@ -3546,7 +3645,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
     def _present_preview_surface(self, preview, prev_offset=None, prev_h=None, prev_v=None):
         self.canvas.setPixmap(preview)
-        self.canvas.resize(preview.size())
+        self.canvas.resize(preview.deviceIndependentSize().toSize())
         editor = self._inline_editor
         if editor is not None and not editor.is_closed():
             editor.sync_view()
@@ -4078,40 +4177,43 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self._report_missing_fonts(block for blocks in blocks_by_path.values() for block in blocks)
 
     def _render_flat_image(self, path, blocks):
-        """Render a flattened image with masking + textboxes for the given path/blocks."""
+        """Render a flattened image with masking + textboxes for the given path/blocks.
+
+        Drawn 1:1 with the same renderer as the screen at 100% zoom, whatever the zoom or display scaling of the window.
+        """
         pixmap = load_pixmap(path)
         if pixmap.isNull():
             return None
 
-        # Save/restore state
-        orig_blocks = self.ocr_blocks
-        orig_pixmap = self.pixmap
-        orig_path = self.image_path
-        orig_cache = self._inpaint_cache
-
+        saved = (
+            self.ocr_blocks, self.pixmap, self.image_path, self._inpaint_cache,
+            self.zoom_factor, self._device_ratio, self._exact_raster,
+        )
         self.ocr_blocks = blocks
         self.pixmap = pixmap
         self.image_path = path
         self._inpaint_cache = None
-
-        image = pixmap.copy()
-        painter = QPainter(image)
-        painter.setRenderHints(QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing)
-
-        drawn_masks = set()
-        for block in blocks:
-            if self.show_masking:
-                self._draw_block_mask(painter, block, drawn_masks)
-            self._draw_text_block(painter, block, show_selection=False)
-
-        painter.end()
-
-        # Restore state
-        self.ocr_blocks = orig_blocks
-        self.pixmap = orig_pixmap
-        self.image_path = orig_path
-        self._inpaint_cache = orig_cache
-
+        self.zoom_factor, self._device_ratio, self._exact_raster = 1.0, 1.0, True
+        try:
+            image = pixmap.copy()
+            painter = QPainter(image)
+            painter.setRenderHints(
+                QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing
+                | QPainter.RenderHint.SmoothPixmapTransform
+            )
+            try:
+                drawn_masks = set()
+                for block in blocks:
+                    if self.show_masking:
+                        self._draw_block_mask(painter, block, drawn_masks)
+                    self._draw_text_block(painter, block, show_selection=False)
+            finally:
+                painter.end()
+        finally:
+            (
+                self.ocr_blocks, self.pixmap, self.image_path, self._inpaint_cache,
+                self.zoom_factor, self._device_ratio, self._exact_raster,
+            ) = saved
         return image
 
     def export_combined_project_action(self):
@@ -4182,7 +4284,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             parent=self,
         ).exec()
     def export_cbz_action(self):
-        """Export all loaded pages, project JSON, used fonts, and a selected cover as CBZ."""
+        """Export all loaded pages as CBZ: the original pages plus the project JSON, or the rendered pages alone."""
         real_paths = [
             path for path in self.image_paths
             if path and not self._is_blank_project_page(path)
@@ -4203,6 +4305,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         cover_values = cover_dialog.values()
         cover_page_index = cover_values.get("cover_page_index")
         cover_image_path = cover_values.get("cover_image_path")
+        render_images = bool(cover_values.get("render_images"))
 
         source_path = self._opened_media_source_paths[0] if self._opened_media_source_paths else real_paths[0]
         default_dir = os.path.dirname(source_path)
@@ -4220,13 +4323,16 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         page_blocks = {path: self.image_ocr_data.get(path, []) for path in real_paths}
         try:
-            with self._busy("Đang xuất CBZ", f"Đang xuất {len(real_paths)} trang..."):
+            total = len(real_paths) + (1 if cover_image_path else 0)
+            with self._busy("Đang xuất CBZ", f"Đang xuất {len(real_paths)} trang...", total):
                 output = export_cbz(
                     real_paths,
                     page_blocks,
                     out_path,
                     cover_image_path=cover_image_path,
                     cover_page_index=cover_page_index,
+                    render_page=self._render_flat_image if render_images else None,
+                    progress=lambda done, count: self._busy_progress(done, count, f"Đang xuất trang {done}/{count}..."),
                 )
             self.show_toast(
                 f"Đã xuất {len(real_paths)} trang thành {os.path.basename(output)}",
@@ -4265,7 +4371,9 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     continue
                 name, ext = os.path.splitext(os.path.basename(path))
                 out_path = os.path.join(out_dir, f"{name}_translated{ext}")
-                flat.save(out_path)
+                lossy = ext.lower() in (".jpg", ".jpeg", ".webp")
+                if not (flat.save(out_path, quality=100) if lossy else flat.save(out_path)):
+                    raise IOError(f"Không ghi được {os.path.basename(out_path)}")
                 exported += 1
                 self.show_toast(f"Xuất {exported}/{len(self.image_paths)}: {name}_translated{ext}", "#3498db")
                 QApplication.processEvents()
@@ -6885,9 +6993,15 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.update_display()
         self.show_toast(f"Đã thay style cho {changed} block", "#2ecc71")
 
+    def _wheel_is_ours(self, modifiers):
+        """Ctrl+wheel zooms; a plain wheel resizes the brush, but only while the brush tool is active in mask editing."""
+        if modifiers & Qt.KeyboardModifier.ControlModifier:
+            return True
+        return bool(self.mask_edit_mode and self.mask_tool_mode == "brush")
+
     def eventFilter(self, obj, event):
         if event.type() == QEvent.Type.Wheel and obj in (self.scroll, self.scroll.viewport(), self.canvas, self.canvas_container):
-            if self.mask_edit_mode or event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            if self._wheel_is_ours(event.modifiers()):
                 self.scroll.reset_page_scroll()
                 self.wheelEvent(event)
                 event.accept()
@@ -7073,19 +7187,16 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         super().keyReleaseEvent(event)
 
     def wheelEvent(self, event):
-        if self.mask_edit_mode:
-            # Scroll to change brush size in mask edit mode
-            delta = event.angleDelta().y()
-            if delta > 0:
-                self.mask_brush_size = min(200, self.mask_brush_size + 5)
-            else:
-                self.mask_brush_size = max(3, self.mask_brush_size - 5)
+        delta = event.angleDelta().y()
+        if event.modifiers() & Qt.KeyboardModifier.ControlModifier:
+            self.zoom_factor = max(0.2, min(4.0, self.zoom_factor * (1.1 if delta > 0 else 0.9)))
+            self.update_display()
+            return
+        if self.mask_edit_mode and self.mask_tool_mode == "brush" and delta:
+            step = 5 if delta > 0 else -5
+            self.mask_brush_size = max(3, min(200, self.mask_brush_size + step))
             self.show_toast(f"Brush size: {self.mask_brush_size}", "#e67e22")
             self.canvas.update_brush_cursor()
-            return
-        if event.modifiers() == Qt.KeyboardModifier.ControlModifier:
-            self.zoom_factor *= 1.1 if event.angleDelta().y() > 0 else 0.9
-            self.update_display()
 
     def process_manual_region(self, rect, polygon=None):
         if not self.image_path:

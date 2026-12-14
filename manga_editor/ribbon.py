@@ -249,6 +249,10 @@ class RibbonWidget(QTabWidget):
         right_lay = hbox(
             self._build_display_group("edit"),
             tool_button("help", "Phím tắt", app.show_shortcuts, desc="Xem danh sách phím tắt"),
+            tool_button(
+                "sync", "Kiểm tra cập nhật", app.check_for_updates,
+                desc="Tìm bản mới trên GitHub và cài đặt ngay trong ứng dụng",
+            ),
             self.collapse_btn,
             spacing=6,
         )
@@ -1289,7 +1293,7 @@ class RibbonWidget(QTabWidget):
         self.brush_size_spin.setValue(20)
         self.brush_size_spin.setSuffix(" px")
         self.brush_size_spin.setMinimumWidth(76)
-        set_tip(self.brush_size_spin, "Cỡ cọ", desc="Cuộn chuột trong chế độ Sửa mask để đổi nhanh")
+        set_tip(self.brush_size_spin, "Cỡ cọ", desc="Cuộn chuột khi dùng công cụ Brush để đổi nhanh; Ctrl+cuộn để zoom")
         self.brush_size_spin.valueChanged.connect(self._on_brush_size_changed)
         brush_icon = QLabel()
         brush_icon.setPixmap(icon("brush", 18).pixmap(18, 18))
@@ -1333,13 +1337,31 @@ class RibbonWidget(QTabWidget):
         return RibbonGroup("Hành động", hbox(self.mask_apply_btn, vbox(self.brush_mode_btn, self.mask_delete_btn)))
 
     def _build_mask_contour_group(self):
-        """Contour section: standalone refine-contour action."""
+        """Contour section: refine-contour action and grow/shrink by a number of pixels."""
         self.mask_refine_btn = tool_button(
             "contour", "Làm mịn contour", self.app.refine_mask_contours_current_page, text="Làm mịn", large=True,
             desc="Làm mịn/khít contour mask theo bóng thoại của ảnh hiện tại",
         )
         self.mask_refine_btn.setMinimumWidth(62)
-        return RibbonGroup("Contour", hbox(self.mask_refine_btn))
+        self.mask_grow_spin = QSpinBox()
+        self.mask_grow_spin.setRange(1, 200)
+        self.mask_grow_spin.setValue(3)
+        self.mask_grow_spin.setSuffix(" px")
+        self.mask_grow_spin.setMinimumWidth(76)
+        set_tip(self.mask_grow_spin, "Số pixel thu/nở mask")
+        desc = "Mask đang chọn (công cụ Di chuyển/Resize); các công cụ khác áp dụng cho toàn bộ mask của trang"
+        self.mask_shrink_btn = tool_button(
+            "minus", "Thu nhỏ mask", lambda: self.app.resize_mask_by(-self.mask_grow_spin.value()),
+            text="Thu", desc=desc,
+        )
+        self.mask_expand_btn = tool_button(
+            "plus", "Nở rộng mask", lambda: self.app.resize_mask_by(self.mask_grow_spin.value()),
+            text="Nở", desc=desc,
+        )
+        return RibbonGroup("Contour", hbox(
+            self.mask_refine_btn,
+            vbox(self.mask_grow_spin, hbox(self.mask_shrink_btn, self.mask_expand_btn)),
+        ))
 
     # ── Text tab callbacks ────────────────────────────────────────
     def _get_selected_blocks(self):

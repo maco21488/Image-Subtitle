@@ -15,6 +15,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 import pymupdf
 from PIL import Image
 from PyQt6.QtCore import QRectF
+from PyQt6.QtGui import QImage
 from PyQt6.QtWidgets import QApplication, QStatusBar
 
 from manga_editor.dialogs import CbzCoverDialog
@@ -464,6 +465,53 @@ class MediaImportTests(unittest.TestCase):
                     archive.read(next(name for name in archive.namelist() if name.endswith(".json")))
                 )
                 self.assertTrue(reordered_project["pages"][0]["filename"].endswith("b.jpg"))
+
+    def test_cbz_of_rendered_pages_has_no_json_and_keeps_untouched_pages_as_they_are(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            root = Path(temp_dir)
+            texted, plain, tiff = root / "a.jpg", root / "b.png", root / "c.tif"
+            for path in (texted, plain, tiff):
+                self._make_image(path, "white")
+            blocks = {str(texted): [TextBlock(QRectF(5, 6, 30, 20), "x")], str(tiff): [TextBlock(QRectF(5, 6, 30, 20), "y")]}
+            cover = root / "cover.png"
+            self._make_image(cover, "green")
+            rendered, progress = [], []
+
+            def render(path, page_blocks):
+                rendered.append((Path(path).name, len(page_blocks)))
+                image = QImage(120, 180, QImage.Format.Format_RGB32)
+                image.fill(0xFFFF0000)
+                return image
+
+            out = root / "rendered.cbz"
+            export_cbz(
+                [str(texted), str(plain), str(tiff)], blocks, str(out), cover_image_path=str(cover),
+                render_page=render, progress=lambda done, total: progress.append((done, total)),
+            )
+
+            self.assertEqual(rendered, [("a.jpg", 1), ("c.tif", 1)])  # the page without boxes is not rendered
+            self.assertEqual(progress[-1], (4, 4))
+            with zipfile.ZipFile(out) as archive:
+                self.assertEqual(archive.namelist(), ["0001_cover.png", "0002_a.jpg", "0003_b.png", "0004_c.png"])
+                self.assertFalse(any(name.endswith(".json") for name in archive.namelist()))
+                red = Image.open(__import__("io").BytesIO(archive.read("0002_a.jpg"))).convert("RGB").getpixel((60, 90))
+                self.assertGreater(red[0], 240)
+                self.assertLess(red[1], 20)
+                self.assertEqual(archive.read("0003_b.png"), plain.read_bytes())
+                self.assertEqual(archive.read("0001_cover.png"), cover.read_bytes())
+
+    def test_cbz_dialog_offers_the_rendered_option(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "page.jpg"
+            self._make_image(path, "blue")
+            dialog = CbzCoverDialog([str(path)])
+            try:
+                self.assertFalse(dialog.values()["render_images"])
+                dialog.mode_combo.setCurrentIndex(1)
+                self.assertTrue(dialog.values()["render_images"])
+                self.assertEqual(dialog.values()["cover_page_index"], 0)
+            finally:
+                dialog.deleteLater()
 
 
 if __name__ == "__main__":

@@ -1,11 +1,16 @@
 param(
-    [string]$Version = "v0.1.0",
+    [string]$Version = "",
     [switch]$Clean
 )
 
 # Builds the single-file MangaReader.exe with PyInstaller and zips it into release\.
 $ErrorActionPreference = "Stop"
 Set-Location -LiteralPath $PSScriptRoot
+
+# The version baked into the exe (what the updater compares against) lives in manga_editor\version.py.
+$appVersion = [regex]::Match((Get-Content -LiteralPath (Join-Path $PSScriptRoot "manga_editor\version.py") -Raw), 'APP_VERSION\s*=\s*"([^"]+)"').Groups[1].Value
+if (-not $Version) { $Version = "v$appVersion" }
+if ($Version.TrimStart("v") -ne $appVersion) { throw "Version $Version does not match APP_VERSION $appVersion in manga_editor\version.py" }
 
 function Write-Step([string]$Message) { Write-Host "[reader-release] $Message" -ForegroundColor Cyan }
 
