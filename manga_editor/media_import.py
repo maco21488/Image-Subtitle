@@ -1,5 +1,6 @@
 """Expand image, PDF, and comic archive inputs into raster page paths."""
 
+from .i18n import tr
 import json
 import os
 import re
@@ -145,7 +146,7 @@ def extract_pdf_text_pages(path):
     try:
         import pymupdf
     except ImportError as exc:
-        raise RuntimeError("Để đọc text PDF, cần cài PyMuPDF: pip install PyMuPDF") from exc
+        raise RuntimeError(tr("Để đọc text PDF, cần cài PyMuPDF: pip install PyMuPDF")) from exc
 
     pages = []
     with pymupdf.open(path) as document:
@@ -227,7 +228,7 @@ def _expand_pdf(path, output_dir, pdf_page_data=None):
     try:
         import pymupdf
     except ImportError as exc:
-        raise RuntimeError("Để mở PDF, cần cài PyMuPDF: pip install PyMuPDF") from exc
+        raise RuntimeError(tr("Để mở PDF, cần cài PyMuPDF: pip install PyMuPDF")) from exc
 
     pages = []
     pdf_path = str(Path(path).resolve())
@@ -320,7 +321,7 @@ def _list_7zip_entries(executable, archive_path):
         timeout=120,
     )
     if result.returncode not in (0, 1):
-        raise RuntimeError(result.stderr.strip() or "Không thể đọc danh sách file RAR/CBR bằng 7-Zip.")
+        raise RuntimeError(result.stderr.strip() or tr("Không thể đọc danh sách file RAR/CBR bằng 7-Zip."))
 
     entries = []
     current = {}
@@ -398,8 +399,7 @@ class ArchiveStream:
         self._executable = _find_7zip()
         if not self._executable:
             raise RuntimeError(
-                "Không tìm thấy 7-Zip để mở RAR/CBR. Hãy cài 7-Zip và thêm 7z.exe vào PATH, "
-                "hoặc đặt 7-Zip trong C:\\Program Files\\7-Zip."
+                tr("Không tìm thấy 7-Zip để mở RAR/CBR. Hãy cài 7-Zip và thêm 7z.exe vào PATH, hoặc đặt 7-Zip trong C:\\Program Files\\7-Zip.")
             )
         entries = _list_7zip_entries(self._executable, self.path)
         image_items = sorted(
@@ -434,7 +434,7 @@ class ArchiveStream:
         """Write page `index` to disk and return its path."""
         name = self.names[index]
         if self._sizes.get(name, 0) > self.MAX_IMAGE_BYTES:
-            raise RuntimeError(f"Ảnh trong archive vượt giới hạn 512 MB: {Path(name).name}")
+            raise RuntimeError(tr("Ảnh trong archive vượt giới hạn 512 MB: {0}").format(Path(name).name))
         if self.is_rar:
             extracted = subprocess.run(
                 [self._executable, "e", "-so", "-sccUTF-8", self.path, name],
@@ -443,7 +443,7 @@ class ArchiveStream:
                 timeout=120,
             )
             if extracted.returncode != 0:
-                raise RuntimeError(f"7-Zip không giải nén được: {Path(name).name}")
+                raise RuntimeError(tr("7-Zip không giải nén được: {0}").format(Path(name).name))
             data = extracted.stdout
         else:
             data = self._archive.read(name)
@@ -487,10 +487,10 @@ def save_archive_project(archive_path, project, project_entry=None):
             ]
             executable = next((item for item in rar_candidates if item and os.path.isfile(item)), None)
             if not executable:
-                raise RuntimeError("Để lưu JSON vào RAR/CBR, cần cài WinRAR (Rar.exe). 7-Zip chỉ đọc, không ghi RAR.")
+                raise RuntimeError(tr("Để lưu JSON vào RAR/CBR, cần cài WinRAR (Rar.exe). 7-Zip chỉ đọc, không ghi RAR."))
             relative_entry = Path(project_entry.replace("\\", "/"))
             if relative_entry.is_absolute() or ".." in relative_entry.parts or ":" in project_entry:
-                raise ValueError("Đường dẫn JSON trong archive không an toàn.")
+                raise ValueError(tr("Đường dẫn JSON trong archive không an toàn."))
             staging_dir = Path(temp_dir) / "project"
             staged_json = staging_dir / relative_entry
             staged_json.parent.mkdir(parents=True, exist_ok=True)
@@ -503,7 +503,7 @@ def save_archive_project(archive_path, project, project_entry=None):
                 timeout=300,
             )
             if result.returncode != 0:
-                raise RuntimeError("WinRAR không cập nhật được archive: " + result.stderr.decode("utf-8", errors="replace"))
+                raise RuntimeError(tr("WinRAR không cập nhật được archive: ") + result.stderr.decode("utf-8", errors="replace"))
         os.replace(temporary_archive, archive_path)
     return project_entry
 
@@ -532,6 +532,6 @@ def expand_media_paths(paths, output_dir, archive_sources=None, pdf_page_data=No
             target_dir.mkdir(parents=True, exist_ok=True)
             expanded.extend(_expand_archive(str(path), target_dir, archive_sources))
         else:
-            raise ValueError(f"Định dạng chưa hỗ trợ: {path.name}")
+            raise ValueError(tr("Định dạng chưa hỗ trợ: {0}").format(path.name))
 
     return sorted(expanded, key=_natural_key)

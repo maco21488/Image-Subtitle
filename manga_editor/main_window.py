@@ -1,3 +1,4 @@
+from .i18n import tr, untr
 import os
 import json
 import re
@@ -253,18 +254,18 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self._fr_cursor = -1
         self._fr_signature = None
 
-        self.show_splash_message("Đang nạp OCR và khởi tạo AI...", 0.45)
+        self.show_splash_message(tr("Đang nạp OCR và khởi tạo AI..."), 0.45)
         self.ocr_manager = OcrManager()
 
         last_lang = self.settings.value("last_language", "Tiếng Anh")
-        self.show_splash_message(f"Đang nạp ngôn ngữ OCR: {last_lang}...", 0.65)
+        self.show_splash_message(tr("Đang nạp ngôn ngữ OCR: {0}...").format(last_lang), 0.65)
         self.ocr_manager.load_ocr_by_lang(last_lang)
 
-        self.show_splash_message("Đang nạp font tích hợp...", 0.8)
+        self.show_splash_message(tr("Đang nạp font tích hợp..."), 0.8)
         register_builtin_fonts()  # before init_ui so the font pickers list them
-        self.show_splash_message("Đang dựng giao diện...", 0.88)
+        self.show_splash_message(tr("Đang dựng giao diện..."), 0.88)
         self.init_ui(last_lang)
-        self.show_splash_message("Đang nạp font tùy chọn...", 0.97)
+        self.show_splash_message(tr("Đang nạp font tùy chọn..."), 0.97)
         self._load_custom_fonts_from_resources()
 
     @property
@@ -405,6 +406,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         return result_box["value"]
 
     def on_lang_changed(self, lang):
+        lang = untr(lang)  # the OCR engines are keyed by the Vietnamese language names
         self.settings.setValue("last_language", lang)
         self.ocr_manager.load_ocr_by_lang(lang)
         if "Trung" in str(lang):
@@ -428,7 +430,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             "OCR: VietOCR (Tiếng Việt)": "vietocr",
             "OCR: VietOCR Fine-tune HL Comic (Tiếng Việt)": "vietocr_ft",
         }
-        self.ocr_method = mapping.get(str(text), "auto")
+        self.ocr_method = mapping.get(untr(str(text)), "auto")
         self.settings.setValue("ocr_method", self.ocr_method)
 
     def on_detect_method_changed(self, text):
@@ -438,7 +440,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             "Detect: Comic Text Detector": "comic",
             "Detect: Không detect (toàn ảnh)": "none",
         }
-        self.detect_method = mapping.get(str(text), "hybrid")
+        self.detect_method = mapping.get(untr(str(text)), "hybrid")
         self.settings.setValue("detect_method", self.detect_method)
 
     def toggle_read_direction(self):
@@ -458,7 +460,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if hasattr(self, "ribbon"):
                 self.ribbon.set_display_index(None)
             MangaEditorPro._clear_hidden_selection(self)
-            self.show_toast("Chỉ hiển thị ảnh gốc (bấm lại nút cột để hiện mask và textbox)", "#3498db")
+            self.show_toast(tr("Chỉ hiển thị ảnh gốc (bấm lại nút cột để hiện mask và textbox)"), "#3498db")
             self.update_display()
         else:
             self._set_display_language(index)
@@ -505,9 +507,9 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     btn.setChecked(bool(checked))
                     btn.blockSignals(False)
         self.canvas.setCursor(Qt.CursorShape.CrossCursor if checked else Qt.CursorShape.ArrowCursor)
-        status = "BẬT" if checked else "TẮT"
+        status = tr("BẬT") if checked else tr("TẮT")
         label = "Lasso" if self.manual_tool_mode == "lasso" else "Rectangle"
-        self.show_toast(f"Chế độ chọn vùng OCR thủ công: {status} | Tool={label}")
+        self.show_toast(tr("Chế độ chọn vùng OCR thủ công: {0} | Tool={1}").format(status, label))
 
     def set_manual_tool_mode(self, mode):
         mode = "lasso" if str(mode).lower() == "lasso" else "rect"
@@ -516,7 +518,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.ribbon.set_manual_tool_mode(mode)
         if self.manual_btn.isChecked():
             label = "Lasso" if mode == "lasso" else "Rectangle"
-            self.show_toast(f"Tool OCR thủ công: {label}", "#3498db")
+            self.show_toast(tr("Tool OCR thủ công: {0}").format(label), "#3498db")
 
     def toggle_masking(self, checked):
         self.show_masking = checked
@@ -528,8 +530,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     btn.setChecked(bool(checked))
                     btn.blockSignals(False)
         self._inpaint_cache = None  # Invalidate cache
-        status = "BẬT" if checked else "TẮT"
-        self.show_toast(f"Masking che chữ gốc: {status}")
+        status = tr("BẬT") if checked else tr("TẮT")
+        self.show_toast(tr("Masking che chữ gốc: {0}").format(status))
         self._clear_hidden_selection()
         self.update_display()
 
@@ -546,15 +548,15 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.quick_textbox_btn.blockSignals(True)
             self.quick_textbox_btn.setChecked(bool(checked))
             self.quick_textbox_btn.blockSignals(False)
-        status = "BẬT" if checked else "TẮT"
-        self.show_toast(f"Hiển thị Text Box: {status}")
+        status = tr("BẬT") if checked else tr("TẮT")
+        self.show_toast(tr("Hiển thị Text Box: {0}").format(status))
         self._clear_hidden_selection()
         self.update_display()
 
     def toggle_edit_all_pages(self, checked):
         self.edit_all_pages_mode = bool(checked)
-        scope = "TẤT CẢ TRANG" if self.edit_all_pages_mode else "TRANG HIỆN TẠI"
-        self.show_toast(f"Phạm vi chỉnh sửa: {scope}", "#3498db")
+        scope = tr("TẤT CẢ TRANG") if self.edit_all_pages_mode else tr("TRANG HIỆN TẠI")
+        self.show_toast(tr("Phạm vi chỉnh sửa: {0}").format(scope), "#3498db")
 
     def set_mask_erase(self, enabled):
         """Switch the mask brush between draw and erase; every erase button and the cursor follow."""
@@ -591,25 +593,25 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 else Qt.CursorShape.ArrowCursor
             )
             self.canvas.update_brush_cursor()
-            tool_labels = {"rect": "Rect", "brush": "Brush", "pen": "Pen", "fill": "Fill", "move": "Di chuyển", "resize": "Resize"}
+            tool_labels = {"rect": "Rect", "brush": "Brush", "pen": "Pen", "fill": "Fill", "move": tr("Di chuyển"), "resize": "Resize"}
             tool_label = tool_labels.get(self.mask_tool_mode, "Brush")
             if self.mask_tool_mode == "move":
-                hint = "kéo mask để dời vị trí"
+                hint = tr("kéo mask để dời vị trí")
             elif self.mask_tool_mode == "resize":
-                hint = "kéo 4 góc mask để co giãn"
+                hint = tr("kéo 4 góc mask để co giãn")
             elif self.mask_tool_mode == "fill":
-                hint = "click vào vùng kín để tô mask, chuột phải/X để tẩy"
+                hint = tr("click vào vùng kín để tô mask, chuột phải/X để tẩy")
             elif self.mask_tool_mode == "pen":
-                hint = "click đặt điểm, kéo để uốn cong, click điểm đầu/Enter để chốt"
+                hint = tr("click đặt điểm, kéo để uốn cong, click điểm đầu/Enter để chốt")
             else:
-                hint = "LMB vẽ, RMB/X tẩy, Scroll cỡ brush"
+                hint = tr("LMB vẽ, RMB/X tẩy, Scroll cỡ brush")
             self.show_toast(
-                f"Chế độ sửa Mask: BẬT | Tool={tool_label} ({hint}, Enter áp dụng)",
+                tr("Chế độ sửa Mask: BẬT | Tool={0} ({1}, Enter áp dụng)").format(tool_label, hint),
                 "#e67e22",
             )
             if cleaning:
                 self.show_toast(
-                    f"Vẽ vùng cần xoá (màu đỏ) | Tool={tool_label} ({hint}). Enter hoặc nút Xoá để inpaint",
+                    tr("Vẽ vùng cần xoá (màu đỏ) | Tool={0} ({1}). Enter hoặc nút Xoá để inpaint").format(tool_label, hint),
                     "#e74c3c",
                 )
         else:
@@ -632,7 +634,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if cleaning:
                 self._apply_clean_mask(clean_mask)
             else:
-                self.show_toast("Chế độ sửa Mask: TẮT - đã áp dụng thay đổi")
+                self.show_toast(tr("Chế độ sửa Mask: TẮT - đã áp dụng thay đổi"))
         self.update_display()
 
     def _discard_mask_edit_session(self, notify=False):
@@ -662,7 +664,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     btn.setChecked(False)
                     btn.blockSignals(False)
         if notify and had_state:
-            self.show_toast("Đã hủy sửa Mask tạm thời trước khi chuyển ảnh", "#e67e22")
+            self.show_toast(tr("Đã hủy sửa Mask tạm thời trước khi chuyển ảnh"), "#e67e22")
 
     def set_mask_tool_mode(self, mode):
         mode = str(mode).lower()
@@ -687,7 +689,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.selected_mask_block = None
         if hasattr(self, "ribbon") and hasattr(self.ribbon, "set_mask_tool_mode"):
             self.ribbon.set_mask_tool_mode(mode)
-        tool_labels = {"rect": "Rect", "brush": "Brush", "pen": "Pen", "fill": "Fill", "move": "Di chuyển", "resize": "Resize"}
+        tool_labels = {"rect": "Rect", "brush": "Brush", "pen": "Pen", "fill": "Fill", "move": tr("Di chuyển"), "resize": "Resize"}
         self.show_toast(f"Mask tool: {tool_labels.get(mode, mode)}", "#e67e22")
         self.update_display()
 
@@ -703,14 +705,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """Grow (pixels > 0) or shrink (< 0) the mask: the selected masks with the move/resize tool, else the whole page."""
         pixels = int(pixels)
         if not self.mask_edit_mode or self.mask_bitmap is None:
-            self.show_toast("Bật chế độ sửa Mask để thu/nở mask.", "#e67e22")
+            self.show_toast(tr("Bật chế độ sửa Mask để thu/nở mask."), "#e67e22")
             return
         if pixels == 0:
             return
         by_selection = self.mask_tool_mode in ("move", "resize") and self._mask_target != "clean"
         selected = [b for b in self.selected_mask_blocks if self._block_has_mask(b)] if by_selection else []
         if by_selection and not selected:
-            self.show_toast("Chọn mask bằng công cụ Di chuyển/Resize để thu/nở.", "#e67e22")
+            self.show_toast(tr("Chọn mask bằng công cụ Di chuyển/Resize để thu/nở."), "#e67e22")
             return
         if selected:
             self._commit_mask_bitmap_edits()
@@ -727,7 +729,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         else:
             part = self.mask_bitmap.copy()
         if not part.any():
-            self.show_toast("Không có mask để thu/nở.", "#e67e22")
+            self.show_toast(tr("Không có mask để thu/nở."), "#e67e22")
             return
         size = 2 * abs(pixels) + 1
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
@@ -740,7 +742,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if by_selection:
             self._commit_mask_bitmap_edits()
         self.update_display()
-        self.show_toast(f"Mask {'nở' if pixels > 0 else 'thu'} {abs(pixels)} px", "#e67e22")
+        self.show_toast(f"Mask {tr("nở") if pixels > 0 else 'thu'} {abs(pixels)} px", "#e67e22")
 
     def pen_close_hit(self, pos):
         """True when `pos` is on the first anchor of a path that already has enough points to close."""
@@ -771,7 +773,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if self.mask_bitmap is None:
             return
         if len(self._pen_nodes) < 3:
-            self.show_toast("Pen cần ít nhất 3 điểm để chốt vùng.", "#e67e22")
+            self.show_toast(tr("Pen cần ít nhất 3 điểm để chốt vùng."), "#e67e22")
             return
         points = np.round(np.asarray(flatten_pen_path(self._pen_nodes, closed=True))).astype(np.int32)
         self.save_mask_undo()
@@ -952,12 +954,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def refine_mask_contours_current_page(self):
         """Refine mask contours on current page to better match bubble boundaries."""
         if not self.image_path or not self.ocr_blocks:
-            self.show_toast("Không có dữ liệu để refine mask", "#e67e22")
+            self.show_toast(tr("Không có dữ liệu để refine mask"), "#e67e22")
             return
         try:
             changed = self.ocr_manager.refine_mask_contours(self.image_path, self.ocr_blocks)
             if changed <= 0:
-                self.show_toast("Không có mask hợp lệ để refine", "#e67e22")
+                self.show_toast(tr("Không có mask hợp lệ để refine"), "#e67e22")
                 return
 
             self._inpaint_cache = None
@@ -967,7 +969,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 # Rebuild editable mask overlay so user sees new contour immediately.
                 self._build_mask_bitmap()
             self.update_display()
-            self.show_toast(f"Đã refine contour cho {changed} block", "#2ecc71")
+            self.show_toast(tr("Đã refine contour cho {0} block").format(changed), "#2ecc71")
         except Exception as exc:
             QMessageBox.critical(self, "Refine Mask", str(exc))
 
@@ -1018,7 +1020,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self._fill_source = (key, qimage_to_bgr(self.pixmap.toImage()))
         region = find_closed_region(self._fill_source[1], (x, y))
         if region is None:
-            self.show_toast("Không tìm thấy vùng kín tại đây (outline hở quá 3px hoặc vùng quá lớn).", "#e67e22")
+            self.show_toast(tr("Không tìm thấy vùng kín tại đây (outline hở quá 3px hoặc vùng quá lớn)."), "#e67e22")
             return
         self.save_mask_undo()
         self.mask_bitmap[region] = 0 if erase else 255
@@ -1085,8 +1087,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return False
         entries = [copy.deepcopy(block.to_dict()) for block in blocks]
         self._block_clipboard = {"scope": scope, "blocks": entries, "path": self.image_path, "pastes": {}}
-        labels = {"both": "textbox và mask", "textbox": "textbox", "mask": "mask"}
-        self.show_toast(f"Đã copy {len(entries)} {labels[scope]}", "#3498db")
+        labels = {"both": tr("textbox và mask"), "textbox": "textbox", "mask": "mask"}
+        self.show_toast(tr("Đã copy {0} {1}").format(len(entries), labels[scope]), "#3498db")
         return True
 
     def paste_selection(self):
@@ -1102,7 +1104,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         sources = [TextBlock.from_dict(copy.deepcopy(entry)) for entry in clip["blocks"]]
         _, clones = self._clone_blocks(sources, clip["scope"], step * steps, step * steps)
         if not clones:
-            self.show_toast("Không có gì để dán (phạm vi copy không khớp nội dung đã chọn)", "#e67e22")
+            self.show_toast(tr("Không có gì để dán (phạm vi copy không khớp nội dung đã chọn)"), "#e67e22")
             return False
         self.save_undo()
         self._insert_clones(clones, clip["scope"])
@@ -1132,11 +1134,11 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if scope == "selected":
             targets = [block for block in self.selected_mask_blocks if self._block_has_mask(block)]
             page_paths = [self.image_path] if self.image_path else []
-            scope_label = "mask đang chọn"
+            scope_label = tr("mask đang chọn")
         elif scope == "page":
             targets = [block for block in self.ocr_blocks if self._block_has_mask(block)]
             page_paths = [self.image_path] if self.image_path else []
-            scope_label = "trang hiện tại"
+            scope_label = tr("trang hiện tại")
         elif scope == "all":
             targets = [
                 block
@@ -1148,12 +1150,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 path for path, blocks in pages
                 if any(self._block_has_mask(block) for block in blocks)
             ]
-            scope_label = "tất cả các trang"
+            scope_label = tr("tất cả các trang")
         else:
-            raise ValueError(f"Phạm vi màu mask không hợp lệ: {scope}")
+            raise ValueError(tr("Phạm vi màu mask không hợp lệ: {0}").format(scope))
 
         if not targets:
-            self.show_toast(f"Không có mask trong phạm vi {scope_label}", "#e67e22")
+            self.show_toast(tr("Không có mask trong phạm vi {0}").format(scope_label), "#e67e22")
             return
 
         current_color = normalize_mask_fill_color(
@@ -1167,7 +1169,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         color = QColorDialog.getColor(
             initial_color,
             self,
-            "Chọn màu mask (Alpha 0 = transparent)",
+            tr("Chọn màu mask (Alpha 0 = transparent)"),
             QColorDialog.ColorDialogOption.ShowAlphaChannel,
         )
         if not color.isValid():
@@ -1189,7 +1191,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self._inpaint_cache = None
         self.update_display()
         self.show_toast(
-            f"Đã đổi màu {len(targets)} mask ({scope_label}) thành {color_name}",
+            tr("Đã đổi màu {0} mask ({1}) thành {2}").format(len(targets), scope_label, color_name),
             "#2ecc71",
         )
 
@@ -1210,15 +1212,15 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         scope = str(scope or "selected").lower()
         if scope == "selected":
             chosen = [(self.image_path, self.selected_mask_blocks)] if self.image_path else []
-            scope_label = "mask đang chọn"
+            scope_label = tr("mask đang chọn")
         elif scope == "page":
             chosen = [(self.image_path, self.ocr_blocks)] if self.image_path else []
-            scope_label = "trang hiện tại"
+            scope_label = tr("trang hiện tại")
         elif scope == "all":
             chosen = self._project_text_pages()
-            scope_label = "tất cả các trang"
+            scope_label = tr("tất cả các trang")
         else:
-            raise ValueError(f"Phạm vi màu mask không hợp lệ: {scope}")
+            raise ValueError(tr("Phạm vi màu mask không hợp lệ: {0}").format(scope))
 
         # A mask the user made transparent on purpose stays transparent.
         work = []
@@ -1230,7 +1232,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if usable:
                 work.append((path, usable))
         if not work:
-            self.show_toast(f"Không có mask nào để tính lại màu ({scope_label})", "#e67e22")
+            self.show_toast(tr("Không có mask nào để tính lại màu ({0})").format(scope_label), "#e67e22")
             return
 
         if scope == "all":
@@ -1261,9 +1263,9 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         self._inpaint_cache = None
         self.update_display()
-        message = f"Đã tính lại màu {changed} mask ({scope_label})"
+        message = tr("Đã tính lại màu {0} mask ({1})").format(changed, scope_label)
         if failed:
-            message += f"; không đọc được ảnh cho {failed} mask"
+            message += tr("; không đọc được ảnh cho {0} mask").format(failed)
         self.show_toast(message, "#e67e22" if failed else "#2ecc71")
 
     def _mask_region_bounds(self, block):
@@ -1468,6 +1470,11 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def check_for_updates(self):
         self._update_controller().check_now()
 
+    def change_language(self):
+        from .i18n_ui import choose_language
+
+        choose_language(self, self.settings, "editor")
+
     def schedule_update_check(self):
         self._update_controller().schedule_auto_check()
 
@@ -1504,22 +1511,22 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.style_combo = self.ribbon.translate_style_combo
 
         ocr_map = {
-            "auto": "OCR: Tự động theo ngôn ngữ",
+            "auto": tr("OCR: Tự động theo ngôn ngữ"),
             "easyocr": "OCR: EasyOCR",
             "mangaocr": "OCR: MangaOCR",
             "paddleocr": "OCR: PaddleOCR",
-            "vintern": "OCR: Vintern (Tiếng Việt)",
-            "vietocr": "OCR: VietOCR (Tiếng Việt)",
-            "vietocr_ft": "OCR: VietOCR Fine-tune HL Comic (Tiếng Việt)",
+            "vintern": tr("OCR: Vintern (Tiếng Việt)"),
+            "vietocr": tr("OCR: VietOCR (Tiếng Việt)"),
+            "vietocr_ft": tr("OCR: VietOCR Fine-tune HL Comic (Tiếng Việt)"),
         }
         detect_map = {
-            "hybrid": "Detect: Kết hợp (Comic + YOLO)",
+            "hybrid": tr("Detect: Kết hợp (Comic + YOLO)"),
             "yolo": "Detect: YOLO Bubble Seg",
             "comic": "Detect: Comic Text Detector",
-            "none": "Detect: Không detect (toàn ảnh)",
+            "none": tr("Detect: Không detect (toàn ảnh)"),
         }
-        self.ocr_method_combo.setCurrentText(ocr_map.get(self.ocr_method, "OCR: Tự động theo ngôn ngữ"))
-        self.detect_method_combo.setCurrentText(detect_map.get(self.detect_method, "Detect: Kết hợp (Comic + YOLO)"))
+        self.ocr_method_combo.setCurrentText(ocr_map.get(self.ocr_method, tr("OCR: Tự động theo ngôn ngữ")))
+        self.detect_method_combo.setCurrentText(detect_map.get(self.detect_method, tr("Detect: Kết hợp (Comic + YOLO)")))
 
         # Sync all display controls after ribbon is created
         self._set_display_language(self.display_lang_index, update_ui=True)
@@ -1609,7 +1616,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.page_spin.setKeyboardTracking(False)  # jump on Enter, not after every typed digit
         self.page_spin.setMinimumWidth(70)
         self.page_spin.setEnabled(False)
-        self.page_spin.setToolTip("Đi tới trang (Ctrl+G)")
+        self.page_spin.setToolTip(tr("Đi tới trang (Ctrl+G)"))
         self.page_spin.valueChanged.connect(self._on_page_spin_changed)
         self.page_total_label = QLabel("/ 0")
         self.statusBar.insertPermanentWidget(0, QLabel("Trang:"))
@@ -1691,7 +1698,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """Remove the selected masks but keep their text boxes (which then have no mask)."""
         targets = [b for b in self.selected_mask_blocks if self._block_has_mask(b)]
         if not targets:
-            self.show_toast("Chưa chọn mask nào. Dùng công cụ Di chuyển/Resize để chọn mask.", "#e67e22")
+            self.show_toast(tr("Chưa chọn mask nào. Dùng công cụ Di chuyển/Resize để chọn mask."), "#e67e22")
             return
         self.save_undo()
         shared_ids = {b.mask_id for b in targets if b.mask_id}
@@ -1711,7 +1718,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.image_ocr_data[self.image_path] = self.ocr_blocks
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.update_display()
-        self.show_toast(f"Đã xóa mask của {cleared} textbox (textbox được giữ lại)", "#2ecc71")
+        self.show_toast(tr("Đã xóa mask của {0} textbox (textbox được giữ lại)").format(cleared), "#2ecc71")
 
     # ── Image editing: rotate / flip / clean (inpaint) ───────────────
     def _lama_model_path(self):
@@ -1719,7 +1726,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
     def _page_is_editable(self):
         if not self.pixmap or self.pixmap.isNull() or not self.image_path or self._is_blank_project_page(self.image_path):
-            self.show_toast("Hãy mở một trang ảnh trước.", "#e67e22")
+            self.show_toast(tr("Hãy mở một trang ảnh trước."), "#e67e22")
             return False
         return True
 
@@ -1739,29 +1746,29 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if self.mask_edit_mode and self._mask_target == "clean":
             self.toggle_mask_edit_mode(False)
         else:
-            self.show_toast("Bấm Vẽ vùng và tô lên chỗ cần xoá trước.", "#e67e22")
+            self.show_toast(tr("Bấm Vẽ vùng và tô lên chỗ cần xoá trước."), "#e67e22")
 
     def cancel_clean_session(self):
         if self.mask_edit_mode and self._mask_target == "clean":
             self._discard_mask_edit_session()
             self.update_display()
-            self.show_toast("Đã hủy vùng cần xoá", "#7f8c8d")
+            self.show_toast(tr("Đã hủy vùng cần xoá"), "#7f8c8d")
 
     def download_lama_model(self):
         destination = self._lama_model_path()
         if os.path.isfile(destination) and os.path.getsize(destination) > 0:
-            self.show_toast("Đã có model LaMa.", "#2ecc71")
+            self.show_toast(tr("Đã có model LaMa."), "#2ecc71")
             return True
-        self._show_progress_popup("Tải model LaMa", "Đang tải lama.onnx từ Hugging Face...")
+        self._show_progress_popup(tr("Tải model LaMa"), tr("Đang tải lama.onnx từ Hugging Face..."))
         try:
             self._run_background_call(lambda: image_edit.download_lama(destination))
         except Exception as exc:
-            QMessageBox.critical(self, "Tải model LaMa", str(exc))
+            QMessageBox.critical(self, tr("Tải model LaMa"), str(exc))
             return False
         finally:
             self._close_progress_popup()
         self._lama = None
-        self.show_toast("Đã tải model LaMa.", "#2ecc71")
+        self.show_toast(tr("Đã tải model LaMa."), "#2ecc71")
         return True
 
     def _get_lama_engine(self):
@@ -1774,8 +1781,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return self._lama
         reply = QMessageBox.question(
             self, "Model LaMa",
-            "Chưa có model LaMa (lama.onnx). Tải về từ Hugging Face để xoá chất lượng cao?\n\n"
-            "Chọn No để dùng OpenCV (nhanh nhưng kém hơn).",
+            tr("Chưa có model LaMa (lama.onnx). Tải về từ Hugging Face để xoá chất lượng cao?\n\nChọn No để dùng OpenCV (nhanh nhưng kém hơn)."),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply == QMessageBox.StandardButton.Yes and self.download_lama_model() and self._lama.available():
@@ -1837,13 +1843,13 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.image_ocr_data[self.image_path] = self.ocr_blocks
         self._set_page_image(bgr_to_qimage(result), recenter=True)
         self.block_list_panel.update_blocks(self.ocr_blocks)
-        labels = {"rot_cw": "Đã xoay phải 90°", "rot_ccw": "Đã xoay trái 90°", "flip_h": "Đã lật ngang", "flip_v": "Đã lật dọc"}
-        self.show_toast(f"{labels[op]} (chưa lưu file ảnh - dùng Lưu ảnh)", "#3498db")
+        labels = {"rot_cw": tr("Đã xoay phải 90°"), "rot_ccw": tr("Đã xoay trái 90°"), "flip_h": tr("Đã lật ngang"), "flip_v": tr("Đã lật dọc")}
+        self.show_toast(tr("{0} (chưa lưu file ảnh - dùng Lưu ảnh)").format(labels[op]), "#3498db")
 
     def undo_image_edit(self):
         stack = self._image_history.get(self.image_path)
         if not stack:
-            self.show_toast("Trang này chưa có thay đổi ảnh để hoàn tác.", "#e67e22")
+            self.show_toast(tr("Trang này chưa có thay đổi ảnh để hoàn tác."), "#e67e22")
             return
         if self.mask_edit_mode:
             self._discard_mask_edit_session()
@@ -1859,7 +1865,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             clear_edited_page(self.image_path)
             self._set_page_image_from_file()
         self.block_list_panel.update_blocks(self.ocr_blocks)
-        self.show_toast("Đã hoàn tác thay đổi ảnh", "#3498db")
+        self.show_toast(tr("Đã hoàn tác thay đổi ảnh"), "#3498db")
 
     def _set_page_image_from_file(self):
         self.pixmap = load_pixmap(self.image_path)
@@ -1880,13 +1886,13 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
     def _apply_clean_mask(self, mask):
         if mask is None or not mask.any():
-            self.show_toast("Chưa vẽ vùng cần xoá.", "#e67e22")
+            self.show_toast(tr("Chưa vẽ vùng cần xoá."), "#e67e22")
             return
         if not self._page_is_editable():
             return
         engine = self._get_lama_engine()
         image = qimage_to_bgr(self.pixmap.toImage())
-        self._show_progress_popup("Xoá vùng", "Đang inpaint bằng " + ("LaMa..." if engine else "OpenCV..."))
+        self._show_progress_popup(tr("Xoá vùng"), tr("Đang inpaint bằng ") + ("LaMa..." if engine else "OpenCV..."))
         try:
             result = self._run_background_call(lambda: image_edit.inpaint(image, mask.copy(), lama=engine))
         except Exception as exc:
@@ -1908,8 +1914,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self._clean_unsaved.add(self.image_path)
         self._refresh_page_pixmap()
         self.show_toast(
-            "Đã xoá vùng bằng " + ("LaMa" if engine else "OpenCV")
-            + " vào lớp inpaint (Ctrl+S để lưu vào file .mgt)",
+            tr("Đã xoá vùng bằng ") + ("LaMa" if engine else "OpenCV")
+            + tr(" vào lớp inpaint (Ctrl+S để lưu vào file .mgt)"),
             "#2ecc71",
         )
 
@@ -1918,23 +1924,23 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if not (self.mask_edit_mode and self._mask_target == "clean") and not self.start_clean_session():
             return
         image = qimage_to_bgr(self.pixmap.toImage())
-        self._show_progress_popup("Tìm chữ", "Đang tìm chữ/SFX...")
+        self._show_progress_popup(tr("Tìm chữ"), tr("Đang tìm chữ/SFX..."))
         try:
             lines = self._run_background_call(lambda: self.ocr_manager._comic_lines(image))
         except Exception as exc:
-            QMessageBox.critical(self, "Tìm chữ", str(exc))
+            QMessageBox.critical(self, tr("Tìm chữ"), str(exc))
             return
         finally:
             self._close_progress_popup()
         if not lines:
-            self.show_toast("Không tìm thấy chữ trên trang này.", "#e67e22")
+            self.show_toast(tr("Không tìm thấy chữ trên trang này."), "#e67e22")
             return
         self.save_mask_undo()
         for quad in lines:
             points = np.round(np.asarray(quad, dtype=np.float64)).astype(np.int32).reshape(-1, 1, 2)
             cv2.fillPoly(self.mask_bitmap, [points], 255)
         self.update_display()
-        self.show_toast(f"Đã thêm {len(lines)} vùng chữ. Tẩy bớt nếu cần rồi bấm Xoá.", "#e74c3c")
+        self.show_toast(tr("Đã thêm {0} vùng chữ. Tẩy bớt nếu cần rồi bấm Xoá.").format(len(lines)), "#e74c3c")
 
     def _write_edited_image(self, path, image):
         folder = os.path.join(os.path.dirname(path), "_original")
@@ -1944,18 +1950,18 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             shutil.copy2(path, backup)
         quality = 95 if os.path.splitext(path)[1].lower() in (".jpg", ".jpeg") else -1
         if not image.save(path, None, quality):
-            raise OSError(f"Không ghi được file: {path}")
+            raise OSError(tr("Không ghi được file: {0}").format(path))
 
     def save_edited_images(self, all_pages=False):
         pages = edited_pages()
         targets = [path for path in pages if (all_pages or path == self.image_path)]
         if not targets:
-            self.show_toast("Chưa có ảnh nào được chỉnh sửa.", "#e67e22")
+            self.show_toast(tr("Chưa có ảnh nào được chỉnh sửa."), "#e67e22")
             return
         saved, failed = 0, []
         for path in targets:
             if path in self._archive_page_sources or path in self._pdf_page_data:
-                failed.append((path, "Trang lấy từ file nén/PDF: hãy dùng Xuất ảnh"))
+                failed.append((path, tr("Trang lấy từ file nén/PDF: hãy dùng Xuất ảnh")))
                 continue
             try:
                 self._write_edited_image(path, pages[path])
@@ -1969,10 +1975,10 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.update_display()
         if failed:
             QMessageBox.warning(
-                self, "Lưu ảnh", "Không lưu được:\n" + "\n".join(f"{os.path.basename(p)}: {why}" for p, why in failed),
+                self, tr("Lưu ảnh"), tr("Không lưu được:\n") + "\n".join(f"{os.path.basename(p)}: {why}" for p, why in failed),
             )
         if saved:
-            self.show_toast(f"Đã lưu {saved} ảnh (bản gốc nằm trong thư mục _original)", "#2ecc71")
+            self.show_toast(tr("Đã lưu {0} ảnh (bản gốc nằm trong thư mục _original)").format(saved), "#2ecc71")
 
     def closeEvent(self, event):
         pending = edited_pages()
@@ -1980,12 +1986,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if pending or unsaved_layers:
             lines = []
             if pending:
-                lines.append(f"{len(pending)} ảnh đã chỉnh sửa (xoay/lật) chưa lưu ra file")
+                lines.append(tr("{0} ảnh đã chỉnh sửa (xoay/lật) chưa lưu ra file").format(len(pending)))
             if unsaved_layers:
-                lines.append(f"{len(unsaved_layers)} trang có lớp inpaint chưa lưu (Ctrl+S để lưu vào file .mgt)")
+                lines.append(tr("{0} trang có lớp inpaint chưa lưu (Ctrl+S để lưu vào file .mgt)").format(len(unsaved_layers)))
             reply = QMessageBox.question(
-                self, "Thay đổi chưa lưu",
-                "Còn " + " và ".join(lines) + ". Thoát và bỏ các thay đổi này?",
+                self, tr("Thay đổi chưa lưu"),
+                tr("Còn ") + " và ".join(lines) + tr(". Thoát và bỏ các thay đổi này?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if reply != QMessageBox.StandardButton.Yes:
@@ -2005,14 +2011,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """Change the layer order of the selected textboxes and their masks (list order, bottom first)."""
         selected = [block for block in self.ocr_blocks if block.selected]
         if not selected:
-            self.show_toast("Hãy chọn ít nhất một textbox trước.", "#e67e22")
+            self.show_toast(tr("Hãy chọn ít nhất một textbox trước."), "#e67e22")
             return
         blocks = self.ocr_blocks
         if mode in ("forward", "backward"):
             moved = list(blocks)
             MangaEditorPro._step_layers(moved, mode == "forward")
             if moved == blocks:
-                self.show_toast("Không có layer nào chồng lên để đổi thứ tự.", "#e67e22")
+                self.show_toast(tr("Không có layer nào chồng lên để đổi thứ tự."), "#e67e22")
                 return
             self.save_undo()
             blocks[:] = moved
@@ -2024,8 +2030,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 blocks[:] = selected + [b for b in blocks if not b.selected]
             else:
                 return
-        labels = {"front": "lên trên cùng", "back": "xuống dưới cùng", "forward": "lên một lớp", "backward": "xuống một lớp"}
-        self._finish_arrange(f"Đã đẩy textbox {labels[mode]}")
+        labels = {"front": tr("lên trên cùng"), "back": tr("xuống dưới cùng"), "forward": tr("lên một lớp"), "backward": tr("xuống một lớp")}
+        self._finish_arrange(tr("Đã đẩy textbox {0}").format(labels[mode]))
 
     @staticmethod
     def _step_layers(blocks, up):
@@ -2048,7 +2054,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """Align selected textboxes to each other, or to the page when only one is selected."""
         selected = [block for block in self.ocr_blocks if block.selected]
         if not selected:
-            self.show_toast("Hãy chọn ít nhất một textbox trước.", "#e67e22")
+            self.show_toast(tr("Hãy chọn ít nhất một textbox trước."), "#e67e22")
             return
         if len(selected) >= 2:
             left = min(b.rect.x() for b in selected)
@@ -2074,14 +2080,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 rect.moveTop((top + bottom - rect.height()) / 2.0)
             elif mode == "bottom":
                 rect.moveTop(bottom - rect.height())
-        target = "trang" if len(selected) == 1 else "các textbox đã chọn"
-        self._finish_arrange(f"Đã căn textbox theo {target}")
+        target = "trang" if len(selected) == 1 else tr("các textbox đã chọn")
+        self._finish_arrange(tr("Đã căn textbox theo {0}").format(target))
 
     def distribute_selected_blocks(self, axis):
         """Space three or more selected textboxes evenly along one axis."""
         selected = [block for block in self.ocr_blocks if block.selected]
         if len(selected) < 3:
-            self.show_toast("Cần chọn ít nhất 3 textbox để phân bố đều.", "#e67e22")
+            self.show_toast(tr("Cần chọn ít nhất 3 textbox để phân bố đều."), "#e67e22")
             return
         horizontal = axis == "h"
         selected.sort(key=lambda b: b.rect.x() if horizontal else b.rect.y())
@@ -2099,7 +2105,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             else:
                 block.rect.moveTop(cursor)
             cursor += size + gap
-        self._finish_arrange("Đã phân bố đều các textbox")
+        self._finish_arrange(tr("Đã phân bố đều các textbox"))
 
     def zoom_by(self, factor):
         self.zoom_factor = max(0.2, min(4.0, self.zoom_factor * float(factor)))
@@ -2164,7 +2170,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.image_ocr_data[self.image_path] = self.ocr_blocks
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.update_display()
-        self.show_toast("Đã đối xứng text box theo trục giữa ảnh", "#3498db")
+        self.show_toast(tr("Đã đối xứng text box theo trục giữa ảnh"), "#3498db")
 
     def _create_combo(self, items, current_text):
         from PyQt6.QtWidgets import QComboBox
@@ -2316,16 +2322,15 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def clear_all_text_slot(self, slot):
         pages = self._project_text_pages()
         if not pages:
-            self.show_toast("Không có text block nào để xóa", "#e67e22")
+            self.show_toast(tr("Không có text block nào để xóa"), "#e67e22")
             return
 
         label = TEXT_SLOT_LABELS[int(slot)]
         block_count = sum(len(blocks) for _, blocks in pages)
         reply = QMessageBox.question(
             self,
-            "Xóa toàn bộ nội dung",
-            f"Xóa {label} của {block_count} textbox trên {len(pages)} trang?\n\n"
-            "Bạn có thể hoàn tác bằng Ctrl+Z.",
+            tr("Xóa toàn bộ nội dung"),
+            tr("Xóa {0} của {1} textbox trên {2} trang?\n\nBạn có thể hoàn tác bằng Ctrl+Z.").format(label, block_count, len(pages)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -2336,7 +2341,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             for block in blocks:
                 clear_block_slot(block, slot)
         self._refresh_after_text_slot_operation()
-        self.show_toast(f"Đã xóa toàn bộ {label}", "#2ecc71")
+        self.show_toast(tr("Đã xóa toàn bộ {0}").format(label), "#2ecc71")
 
     def move_all_text_slot(self, source_slot, target_slot):
         source_slot = int(source_slot)
@@ -2345,7 +2350,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return
         pages = self._project_text_pages()
         if not pages:
-            self.show_toast("Không có text block nào để di chuyển", "#e67e22")
+            self.show_toast(tr("Không có text block nào để di chuyển"), "#e67e22")
             return
 
         source_label = TEXT_SLOT_LABELS[source_slot]
@@ -2353,11 +2358,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         block_count = sum(len(blocks) for _, blocks in pages)
         reply = QMessageBox.question(
             self,
-            "Di chuyển toàn bộ nội dung",
-            f"Di chuyển {source_label} sang {target_label} cho {block_count} textbox "
-            f"trên {len(pages)} trang?\n\n"
-            f"Nội dung hiện có trong {target_label} sẽ bị ghi đè và {source_label} sẽ được xóa. "
-            "Bạn có thể hoàn tác bằng Ctrl+Z.",
+            tr("Di chuyển toàn bộ nội dung"),
+            tr("Di chuyển {0} sang {1} cho {2} textbox trên {3} trang?\n\nNội dung hiện có trong {4} sẽ bị ghi đè và {5} sẽ được xóa. Bạn có thể hoàn tác bằng Ctrl+Z.").format(source_label, target_label, block_count, len(pages), target_label, source_label),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -2369,14 +2371,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 move_block_slot(block, source_slot, target_slot)
         self._refresh_after_text_slot_operation()
         self._set_display_language(target_slot)
-        self.show_toast(f"Đã chuyển {source_label} sang {target_label}", "#2ecc71")
+        self.show_toast(tr("Đã chuyển {0} sang {1}").format(source_label, target_label), "#2ecc71")
 
     def change_text_case(self, mode, scope):
         """Change case in the currently displayed text slot for one or more pages."""
         mode = str(mode).casefold()
         scope = str(scope).casefold()
         case_labels = {"upper": "UPPER CASE", "lower": "lower case", "proper": "Proper Case"}
-        scope_labels = {"selected": "textbox đang chọn", "page": "trang hiện tại", "all": "toàn project"}
+        scope_labels = {"selected": tr("textbox đang chọn"), "page": tr("trang hiện tại"), "all": tr("toàn project")}
         if mode not in case_labels or scope not in scope_labels:
             return
 
@@ -2384,12 +2386,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if scope == "selected":
             selected = [block for block in self.ocr_blocks if block.selected]
             if not selected:
-                self.show_toast("Hãy chọn ít nhất một textbox trước.", "#e67e22")
+                self.show_toast(tr("Hãy chọn ít nhất một textbox trước."), "#e67e22")
                 return
             pages = [(self.image_path, self.ocr_blocks, selected)]
         elif scope == "page":
             if not self.image_path:
-                self.show_toast("Chưa có trang hiện tại.", "#e67e22")
+                self.show_toast(tr("Chưa có trang hiện tại."), "#e67e22")
                 return
             pages = [(self.image_path, self.ocr_blocks, self.ocr_blocks)]
         else:
@@ -2398,7 +2400,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 for path, blocks in self._project_text_pages()
             ]
             if not pages:
-                self.show_toast("Không có textbox trong project.", "#e67e22")
+                self.show_toast(tr("Không có textbox trong project."), "#e67e22")
                 return
 
         planned = []
@@ -2416,16 +2418,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         changed_count = sum(len(changes) for _, _, changes in planned)
         if not changed_count:
-            self.show_toast("Không có nội dung nào cần đổi kiểu chữ.", "#e67e22")
+            self.show_toast(tr("Không có nội dung nào cần đổi kiểu chữ."), "#e67e22")
             return
 
         if scope == "all":
             reply = QMessageBox.question(
                 self,
-                "Đổi kiểu chữ toàn project",
-                f"Áp dụng {case_labels[mode]} cho {TEXT_SLOT_LABELS[slot]} "
-                f"của {changed_count} textbox trên {len(changed_pages)} trang?\n\n"
-                "Có thể hoàn tác bằng Ctrl+Z.",
+                tr("Đổi kiểu chữ toàn project"),
+                tr("Áp dụng {0} cho {1} của {2} textbox trên {3} trang?\n\nCó thể hoàn tác bằng Ctrl+Z.").format(case_labels[mode], TEXT_SLOT_LABELS[slot], changed_count, len(changed_pages)),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if reply != QMessageBox.StandardButton.Yes:
@@ -2445,8 +2445,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.update_display()
         self.show_toast(
-            f"Đã đổi {TEXT_SLOT_LABELS[slot]} sang {case_labels[mode]} "
-            f"cho {changed_count} textbox ({scope_labels[scope]}).",
+            tr("Đã đổi {0} sang {1} cho {2} textbox ({3}).").format(TEXT_SLOT_LABELS[slot], case_labels[mode], changed_count, scope_labels[scope]),
             "#2ecc71",
         )
 
@@ -2460,10 +2459,10 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """Choose which saved style goes to which bubble type (Narrate / Conversation / Scream), then apply it."""
         styles = style_presets.load_styles(self.settings)
         if not styles:
-            self.show_toast("Chưa có style nào, hãy tạo style trước (Tạo style…).", "#e67e22")
+            self.show_toast(tr("Chưa có style nào, hãy tạo style trước (Tạo style…)."), "#e67e22")
             return
         if not self._auto_style_pages(SCOPE_ALL):
-            self.show_toast("Chưa có textbox nào để áp style.", "#e67e22")
+            self.show_toast(tr("Chưa có textbox nào để áp style."), "#e67e22")
             return
         remembered = {}
 
@@ -2497,7 +2496,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if any(groups[kind] and mapping.get(kind) in styles for kind in auto_style.BUBBLE_TYPES):
                 affected.append(path)
         if not affected:
-            self.show_toast("Không có textbox nào khớp loại bóng thoại đã chọn.", "#e67e22")
+            self.show_toast(tr("Không có textbox nào khớp loại bóng thoại đã chọn."), "#e67e22")
             return 0
 
         if scope == SCOPE_ALL:
@@ -2523,7 +2522,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         summary = ", ".join(
             f"{auto_style.BUBBLE_LABELS[kind]} {count}" for kind, count in totals.items() if count
         )
-        scope_label = "toàn bộ trang" if scope == SCOPE_ALL else "trang hiện tại"
+        scope_label = tr("toàn bộ trang") if scope == SCOPE_ALL else tr("trang hiện tại")
         self.show_toast(f"Auto style ({scope_label}): {summary}", "#2ecc71")
         return sum(totals.values())
 
@@ -2537,7 +2536,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """Open raster pages, PDFs, or comic archives as a page sequence."""
         paths, _ = QFileDialog.getOpenFileNames(
             self,
-            "Chọn Manga / PDF / Comic Archive",
+            tr("Chọn Manga / PDF / Comic Archive"),
             "",
             "Supported manga (*.jpg *.jpeg *.png *.bmp *.webp *.tif *.tiff *.pdf *.zip *.cbz *.rar *.cbr);;"
             "Images (*.jpg *.jpeg *.png *.bmp *.webp *.tif *.tiff);;"
@@ -2552,7 +2551,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         menu.clear()
         entries = self.recent_sources.items()
         if not entries:
-            menu.addAction("(Chưa có mục nào)").setEnabled(False)
+            menu.addAction(tr("(Chưa có mục nào)")).setEnabled(False)
             return
         for entry in entries:
             menu.addAction(entry["label"], lambda _checked=False, paths=entry["paths"]: self._open_media_paths(paths))
@@ -2561,7 +2560,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """Open raster pages, PDFs, or comic archives as a page sequence."""
         if not paths:
             return
-        with self._busy("Đang mở", "Đang đọc file..."):
+        with self._busy(tr("Đang mở"), tr("Đang đọc file...")):
             self._open_media_paths_impl(paths)
 
     def _open_media_paths_impl(self, paths):
@@ -2573,10 +2572,10 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 paths, new_tempdir.name, archive_sources, pdf_page_data,
             )
             if not expanded_paths:
-                raise ValueError("Không tìm thấy trang ảnh nào trong lựa chọn.")
+                raise ValueError(tr("Không tìm thấy trang ảnh nào trong lựa chọn."))
         except Exception as exc:
             new_tempdir.cleanup()
-            QMessageBox.critical(self, "Không thể mở Manga", str(exc))
+            QMessageBox.critical(self, tr("Không thể mở Manga"), str(exc))
             return
 
         old_tempdir = self._media_tempdir
@@ -2616,22 +2615,21 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 combined = load_combined_project(sidecar_path, pdf_pages)
                 if len(combined) != len(pdf_pages):
                     raise ValueError(
-                        f"Project PDF có {len(combined)} trang khớp trên {len(pdf_pages)} trang."
+                        tr("Project PDF có {0} trang khớp trên {1} trang.").format(len(combined), len(pdf_pages))
                     )
                 self.image_ocr_data.update(combined)
                 self._pdf_project_sources[pdf_path] = sidecar_path
             except Exception as exc:
                 QMessageBox.warning(
                     self,
-                    "Project PDF không khớp",
-                    f"Không thể nạp {os.path.basename(sidecar_path)}: {exc}\n"
-                    "Sẽ dùng text layer hiện có trong PDF.",
+                    tr("Project PDF không khớp"),
+                    tr("Không thể nạp {0}: {1}\nSẽ dùng text layer hiện có trong PDF.").format(os.path.basename(sidecar_path), exc),
                 )
         
         # Load all images into thumbnail panel
         total_pages = len(self.image_paths)
         for page_index, path in enumerate(self.image_paths):
-            self._busy_progress(page_index, total_pages, f"Đang nạp trang {page_index + 1}/{total_pages}...")
+            self._busy_progress(page_index, total_pages, tr("Đang nạp trang {0}/{1}...").format(page_index + 1, total_pages))
             pixmap = load_pixmap(path)
             if not pixmap.isNull():
                 self.thumbnail_panel.add_image(path, pixmap)
@@ -2654,23 +2652,23 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                         self.image_ocr_data[path] = []
 
         if not self.image_paths:
-            QMessageBox.warning(self, "Không thể mở Manga", "Không có trang ảnh hợp lệ trong các file đã chọn.")
+            QMessageBox.warning(self, tr("Không thể mở Manga"), tr("Không có trang ảnh hợp lệ trong các file đã chọn."))
             return
         self.recent_sources.add(paths)
         start_index = MangaEditorPro._begin_resume(self, paths)
         # Auto-load the project (.mgt, or the legacy combined JSON of a folder) that belongs to the source.
         if self.image_paths:
-            self._update_progress_popup(label="Đang nạp project...", maximum=0)
+            self._update_progress_popup(label=tr("Đang nạp project..."), maximum=0)
             self._auto_load_project()
         self._update_window_title()
         
         # Select the page left open last time (the first one for a new source)
         if self.image_paths:
-            self._update_progress_popup(label="Đang hiển thị trang...")
+            self._update_progress_popup(label=tr("Đang hiển thị trang..."))
             self._load_context_memory()
             self.thumbnail_panel.select_image(start_index)
             if start_index:
-                self.show_toast(f"Đã mở lại trang {start_index + 1}/{len(self.image_paths)} đang xem dở", "#3498db")
+                self.show_toast(tr("Đã mở lại trang {0}/{1} đang xem dở").format(start_index + 1, len(self.image_paths)), "#3498db")
 
     def _blocks_from_pdf_page(self, page_data):
         return pdf_page_to_text_blocks(page_data)
@@ -2706,7 +2704,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             
             self.block_list_panel.update_blocks(self.ocr_blocks)
             if self._is_blank_project_page(path):
-                self.show_toast(f"Trang project trống {index + 1}/{len(self.image_paths)}")
+                self.show_toast(tr("Trang project trống {0}/{1}").format(index + 1, len(self.image_paths)))
             elif path in self._pdf_page_data:
                 page_data = self._pdf_page_data[path]
                 blocks = self.image_ocr_data.get(path, [])
@@ -2718,13 +2716,13 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     )
                 elif not page_data.get("has_text_layer"):
                     self.show_toast(
-                        f"PDF trang {page_data['page_index']} không có text OCR; có thể chạy OCR ảnh.",
+                        tr("PDF trang {0} không có text OCR; có thể chạy OCR ảnh.").format(page_data['page_index']),
                         "#e67e22",
                     )
                 else:
-                    self.show_toast(f"PDF trang {page_data['page_index']}: không trích được textbox.", "#e67e22")
+                    self.show_toast(tr("PDF trang {0}: không trích được textbox.").format(page_data['page_index']), "#e67e22")
             else:
-                self.show_toast(f"Ảnh {index + 1}/{len(self.image_paths)}: {os.path.basename(path)}")
+                self.show_toast(tr("Ảnh {0}/{1}: {2}").format(index + 1, len(self.image_paths), os.path.basename(path)))
             self.update_display()
 
     def _begin_resume(self, paths):
@@ -2753,14 +2751,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if not (0 <= index < len(self.image_paths)):
             return
         if len(self.image_paths) <= 1:
-            QMessageBox.warning(self, "Không thể xóa", "Cần giữ lại ít nhất 1 trang.")
+            QMessageBox.warning(self, tr("Không thể xóa"), tr("Cần giữ lại ít nhất 1 trang."))
             return
 
         path = self.image_paths[index]
         reply = QMessageBox.question(
             self,
-            "Xóa trang",
-            f"Xóa trang khỏi project hiện tại?\n{os.path.basename(path)}\n\nFile ảnh gốc không bị xóa khỏi ổ đĩa.",
+            tr("Xóa trang"),
+            tr("Xóa trang khỏi project hiện tại?\n{0}\n\nFile ảnh gốc không bị xóa khỏi ổ đĩa.").format(os.path.basename(path)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -2783,7 +2781,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         new_index = min(index, len(self.image_paths) - 1)
         self.thumbnail_panel.select_image(new_index)
-        self.show_toast(f"Đã bỏ trang: {os.path.basename(path)}", "#e67e22")
+        self.show_toast(tr("Đã bỏ trang: {0}").format(os.path.basename(path)), "#e67e22")
 
     def _is_blank_project_page(self, path):
         return isinstance(path, str) and path.startswith(self.BLANK_PAGE_PREFIX)
@@ -2826,7 +2824,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
     def insert_blank_page_at_current(self):
         if not self.image_paths:
-            QMessageBox.warning(self, "Chú ý", "Bạn cần mở ảnh trước khi chèn trang trống.")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Bạn cần mở ảnh trước khi chèn trang trống."))
             return
 
         if self.image_path:
@@ -2841,16 +2839,16 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.image_ocr_data[blank_key] = []
         self.thumbnail_panel.insert_image(insert_index, blank_key, blank_pixmap)
         self.thumbnail_panel.select_image(insert_index)
-        self.show_toast(f"Đã chèn trang trống tại vị trí {insert_index + 1}", "#3498db")
+        self.show_toast(tr("Đã chèn trang trống tại vị trí {0}").format(insert_index + 1), "#3498db")
 
     def remove_selected_blank_page(self):
         if not self.image_paths or self.current_image_index < 0:
-            QMessageBox.warning(self, "Chú ý", "Không có trang nào đang được chọn.")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Không có trang nào đang được chọn."))
             return
 
         path = self.image_paths[self.current_image_index]
         if not self._is_blank_project_page(path):
-            QMessageBox.information(self, "Xóa trang trống", "Trang hiện tại không phải trang trống.")
+            QMessageBox.information(self, tr("Xóa trang trống"), tr("Trang hiện tại không phải trang trống."))
             return
 
         index = self.current_image_index
@@ -2871,7 +2869,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         new_index = min(index, len(self.image_paths) - 1)
         self.thumbnail_panel.select_image(new_index)
-        self.show_toast("Đã xóa trang trống", "#e67e22")
+        self.show_toast(tr("Đã xóa trang trống"), "#e67e22")
 
     def _shift_page_data(self, step):
         """
@@ -2881,10 +2879,10 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                   last page becomes empty
         """
         if not self.image_paths:
-            QMessageBox.warning(self, "Chú ý", "Bạn chưa mở trang nào.")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Bạn chưa mở trang nào."))
             return
         if self.current_image_index < 0:
-            QMessageBox.warning(self, "Chú ý", "Bạn chưa chọn trang nào.")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Bạn chưa chọn trang nào."))
             return
 
         if step not in (-1, 1):
@@ -2903,12 +2901,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             for i in range(len(ordered) - 1, start, -1):
                 shifted[i] = ordered[i - 1]
             shifted[start] = []
-            message = f"Đã đẩy dữ liệu từ trang {start + 1} tiến lên"
+            message = tr("Đã đẩy dữ liệu từ trang {0} tiến lên").format(start + 1)
         else:
             for i in range(start, len(ordered) - 1):
                 shifted[i] = ordered[i + 1]
             shifted[-1] = self.trailing_overflow_pages.pop(0) if self.trailing_overflow_pages else []
-            message = f"Đã đẩy dữ liệu từ trang {start + 1} lùi về"
+            message = tr("Đã đẩy dữ liệu từ trang {0} lùi về").format(start + 1)
 
         for path, blocks in zip(self.image_paths, shifted):
             self.image_ocr_data[path] = blocks
@@ -2929,7 +2927,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         step = -1: all page data moves up by 1, last page becomes empty
         """
         if not self.image_paths:
-            QMessageBox.warning(self, "Chú ý", "Bạn chưa mở trang nào.")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Bạn chưa mở trang nào."))
             return
 
         if step not in (-1, 1):
@@ -2944,13 +2942,13 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self.trailing_overflow_pages.insert(0, ordered[-1])
             head = self.leading_overflow_pages.pop() if self.leading_overflow_pages else []
             shifted = [head] + ordered[:-1]
-            message = "Đã đẩy dữ liệu toàn bộ trang tiến lên"
+            message = tr("Đã đẩy dữ liệu toàn bộ trang tiến lên")
         else:
             if ordered:
                 self.leading_overflow_pages.append(ordered[0])
             tail = self.trailing_overflow_pages.pop(0) if self.trailing_overflow_pages else []
             shifted = ordered[1:] + [tail]
-            message = "Đã đẩy dữ liệu toàn bộ trang lùi về"
+            message = tr("Đã đẩy dữ liệu toàn bộ trang lùi về")
 
         for path, blocks in zip(self.image_paths, shifted):
             self.image_ocr_data[path] = blocks
@@ -3003,8 +3001,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.move_scope_mode = mode
         if hasattr(self, "ribbon") and hasattr(self.ribbon, "set_move_scope_mode"):
             self.ribbon.set_move_scope_mode(mode)
-        labels = {"both": "Cả Mask & Textbox", "mask": "Chỉ Mask", "textbox": "Chỉ Textbox"}
-        self.show_toast(f"Di chuyển: {labels.get(mode, mode)}", "#3498db")
+        labels = {"both": tr("Cả Mask & Textbox"), "mask": tr("Chỉ Mask"), "textbox": tr("Chỉ Textbox")}
+        self.show_toast(tr("Di chuyển: {0}").format(labels.get(mode, mode)), "#3498db")
 
     def _apply_group_translate(self, block, dx, dy):
         """Translate a block's rect and/or mask according to move_scope_mode."""
@@ -3234,15 +3232,15 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if not self.pixmap or not self.image_path:
             return
         if self._is_blank_project_page(self.image_path):
-            self.show_toast("Trang trống không chạy OCR", "#e67e22")
+            self.show_toast(tr("Trang trống không chạy OCR"), "#e67e22")
             return
         self.save_undo()
         try:
-            current_lang = self.lang_combo.currentText()
+            current_lang = untr(self.lang_combo.currentText())
             if self.image_path in self._pdf_page_data and self.ocr_blocks:
                 self._show_progress_popup(
-                    "Tìm bóng thoại",
-                    f"Đang ghép mask với text PDF: {os.path.basename(self.image_path)}",
+                    tr("Tìm bóng thoại"),
+                    tr("Đang ghép mask với text PDF: {0}").format(os.path.basename(self.image_path)),
                 )
                 stats = self._run_background_call(
                     lambda: self.ocr_manager.detect_masks_for_blocks(
@@ -3262,12 +3260,11 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     else ""
                 )
                 self.show_toast(
-                    f"Đã gắn mask cho {stats['matched']}/{len(self.ocr_blocks)} textbox; "
-                    f"không ghép được {stats['unmatched']}{detector_note}.",
+                    tr("Đã gắn mask cho {0}/{1} textbox; không ghép được {2}{3}.").format(stats['matched'], len(self.ocr_blocks), stats['unmatched'], detector_note),
                     "#2ecc71" if not stats["unmatched"] else "#e67e22",
                 )
                 return
-            self._show_progress_popup("AI OCR", f"Đang OCR: {os.path.basename(self.image_path)}")
+            self._show_progress_popup("AI OCR", tr("Đang OCR: {0}").format(os.path.basename(self.image_path)))
             self.ocr_blocks = self._run_background_call(
                 lambda: self.ocr_manager.run_image_ocr(
                     self.image_path,
@@ -3285,26 +3282,26 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self._set_display_language(0)
             self.update_display()
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi OCR", str(e))
+            QMessageBox.critical(self, tr("Lỗi OCR"), str(e))
         finally:
             self._close_progress_popup()
 
     def run_ocr_all(self):
         if not self.image_paths:
             return
-        current_lang = self.lang_combo.currentText()
+        current_lang = untr(self.lang_combo.currentText())
         failed = []
         real_paths = [path for path in self.image_paths if not self._is_blank_project_page(path)]
         self.save_undo_pages(real_paths)
         total_real = len(real_paths)
-        self._show_progress_popup("AI OCR", f"Đang OCR 0/{total_real} trang...", maximum=max(1, total_real))
+        self._show_progress_popup("AI OCR", tr("Đang OCR 0/{0} trang...").format(total_real), maximum=max(1, total_real))
         done = 0
         for index, path in enumerate(self.image_paths):
             if self._is_blank_project_page(path):
                 self.image_ocr_data[path] = []
                 continue
             try:
-                self._update_progress_popup(done, f"Đang OCR {done + 1}/{total_real}: {os.path.basename(path)}")
+                self._update_progress_popup(done, tr("Đang OCR {0}/{1}: {2}").format(done + 1, total_real, os.path.basename(path)))
                 existing_blocks = self.image_ocr_data.get(path, [])
                 if path in self._pdf_page_data and existing_blocks:
                     blocks = existing_blocks
@@ -3326,8 +3323,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self._assign_page_ids(path, blocks)
                 self.image_ocr_data[path] = blocks
                 done += 1
-                self._update_progress_popup(done, f"Đã OCR {done}/{total_real}: {os.path.basename(path)}")
-                self.show_toast(f'OCR ảnh {index + 1}/{len(self.image_paths)}: {os.path.basename(path)}', '#3498db')
+                self._update_progress_popup(done, tr("Đã OCR {0}/{1}: {2}").format(done, total_real, os.path.basename(path)))
+                self.show_toast(tr("OCR ảnh {0}/{1}: {2}").format(index + 1, len(self.image_paths), os.path.basename(path)), '#3498db')
                 QApplication.processEvents()
             except Exception as e:
                 failed.append((path, str(e)))
@@ -3342,9 +3339,9 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.update_display()
         if failed:
             message = "\n".join([f'{os.path.basename(path)}: {error}' for path, error in failed])
-            QMessageBox.warning(self, "OCR All gặp lỗi", message)
+            QMessageBox.warning(self, tr("OCR All gặp lỗi"), message)
         else:
-            self.show_toast("Hoàn thành AI OCR cho tất cả ảnh", "#2ecc71")
+            self.show_toast(tr("Hoàn thành AI OCR cho tất cả ảnh"), "#2ecc71")
         self._close_progress_popup()
 
     def _fit_font_to_textbox(self, blocks):
@@ -3404,7 +3401,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """`auto` marks a change made by the program (selection, applying), which is silent and may be undone the same way."""
         enabled = bool(enabled)
         if enabled and not any(block.selected for block in self.ocr_blocks):
-            self.show_toast("Hãy chọn ít nhất 1 text box trước khi bật Perspective Warp", "#e67e22")
+            self.show_toast(tr("Hãy chọn ít nhất 1 text box trước khi bật Perspective Warp"), "#e67e22")
             enabled = False
         self.perspective_warp_mode = enabled
         self._perspective_auto = enabled and auto
@@ -3417,8 +3414,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             ribbon_button.blockSignals(False)
         if not auto:
             self.show_toast(
-                f"Perspective Warp (Ctrl+T): {'BẬT' if enabled else 'TẮT'}"
-                + (" - kéo các nút xanh (Shift: theo trục, Ctrl: từ tâm)" if enabled else ""),
+                f"Perspective Warp (Ctrl+T): {tr("BẬT") if enabled else tr("TẮT")}"
+                + (tr(" - kéo các nút xanh (Shift: theo trục, Ctrl: từ tâm)") if enabled else ""),
                 "#27ae60" if enabled else "#7f8c8d",
             )
         self.update_display()
@@ -3426,7 +3423,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def reset_perspective_selected(self):
         targets = [block for block in self.ocr_blocks if block.selected]
         if not targets:
-            self.show_toast("Hãy chọn text box cần đặt lại Perspective", "#e67e22")
+            self.show_toast(tr("Hãy chọn text box cần đặt lại Perspective"), "#e67e22")
             return
         self.save_undo()
         for block in targets:
@@ -3747,7 +3744,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
     def auto_save_project(self):
         if not self.image_path and not self.image_paths:
-            QMessageBox.warning(self, "Chú ý", "Bạn chưa mở ảnh nào để lưu!")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Bạn chưa mở ảnh nào để lưu!"))
             return
         try:
             if self.image_path:
@@ -3783,7 +3780,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 else:
                     ordinary_targets.append((path, blocks))
             for archive_path, archive_pages in archive_groups.items():
-                self.statusBar.showMessage(f"Đang lưu JSON vào {os.path.basename(archive_path)}...", 0)
+                self.statusBar.showMessage(tr("Đang lưu JSON vào {0}...").format(os.path.basename(archive_path)), 0)
                 try:
                     project = {
                         "type": "combined_project",
@@ -3797,7 +3794,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                         ],
                     }
                     project_entry = next((source.get("project_entry") for _, _, source in archive_pages if source.get("project_entry")), None)
-                    with self._busy("Đang lưu", f"Đang ghi vào {os.path.basename(archive_path)}..."):
+                    with self._busy(tr("Đang lưu"), tr("Đang ghi vào {0}...").format(os.path.basename(archive_path))):
                         saved_entry = self._run_background_call(
                             lambda: save_archive_project(archive_path, project, project_entry)
                         )
@@ -3817,12 +3814,11 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     )
                     if len(opened_pages) != len(all_pages):
                         raise ValueError(
-                            f"Chỉ có {len(opened_pages)}/{len(all_pages)} trang PDF trong project; "
-                            "không lưu để tránh làm lệch thứ tự trang."
+                            tr("Chỉ có {0}/{1} trang PDF trong project; không lưu để tránh làm lệch thứ tự trang.").format(len(opened_pages), len(all_pages))
                         )
                     json_path = os.path.splitext(pdf_path)[0] + ".json"
                     page_data = {path: self.image_ocr_data.get(path, []) for path in all_pages}
-                    with self._busy("Đang lưu", f"Đang lưu project của {os.path.basename(pdf_path)}..."):
+                    with self._busy(tr("Đang lưu"), tr("Đang lưu project của {0}...").format(os.path.basename(pdf_path))):
                         export_combined_project(all_pages, page_data, json_path)
                     self._pdf_project_sources[pdf_path] = json_path
                     saved_count += len(all_pages)
@@ -3867,19 +3863,19 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 details = "\n".join(f"{os.path.basename(p)}: {err}" for p, err in failed)
                 QMessageBox.warning(
                     self,
-                    "Lưu Project",
-                    f"Đã lưu {saved_count}/{len(targets)} trang.\n\nLỗi:\n{details}",
+                    tr("Lưu Project"),
+                    tr("Đã lưu {0}/{1} trang.\n\nLỗi:\n{2}").format(saved_count, len(targets), details),
                 )
             else:
                 if saved_count > 0:
                     if (archive_groups or pdf_groups) and not ordinary_targets:
                         self.show_toast(
-                            f"Đã lưu project cho {saved_count} trang PDF/archive.", "#2ecc71",
+                            tr("Đã lưu project cho {0} trang PDF/archive.").format(saved_count), "#2ecc71",
                         )
                     else:
-                        self.show_toast(f"✅ Đã lưu {saved_count} trang")
+                        self.show_toast(tr("✅ Đã lưu {0} trang").format(saved_count))
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi Lưu File", f"Không thể lưu project: {e}")
+            QMessageBox.critical(self, tr("Lỗi Lưu File"), tr("Không thể lưu project: {0}").format(e))
 
     def _update_window_title(self):
         title = "AI Manga Editor - Pro Edition"
@@ -3907,49 +3903,48 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 for img_path, blocks in blocks_by_path.items():
                     self.image_ocr_data[img_path] = blocks
                 self._apply_mgt_layers(archive, layer_entries)
-                self.show_toast(f"✅ Tự động load project: {os.path.basename(mgt_path)}", "#2ecc71")
+                self.show_toast(tr("✅ Tự động load project: {0}").format(os.path.basename(mgt_path)), "#2ecc71")
                 self._report_missing_fonts(block for blocks in blocks_by_path.values() for block in blocks)
             except Exception as e:
-                self.show_toast(f"Không thể tự load file .mgt: {e}", "#e67e22")
+                self.show_toast(tr("Không thể tự load file .mgt: {0}").format(e), "#e67e22")
         elif legacy_json:
             try:
                 combined_data = load_combined_project(legacy_json, self.image_paths)
                 for img_path, blocks in combined_data.items():
                     self.image_ocr_data[img_path] = blocks
                 self.show_toast(
-                    f"✅ Tự động load project tổng hợp: {os.path.basename(legacy_json)} "
-                    "(Ctrl+S sẽ chuyển sang .mgt)",
+                    tr("✅ Tự động load project tổng hợp: {0} (Ctrl+S sẽ chuyển sang .mgt)").format(os.path.basename(legacy_json)),
                     "#2ecc71",
                 )
                 self._report_missing_fonts(block for blocks in combined_data.values() for block in blocks)
             except Exception as e:
-                self.show_toast(f"Không thể tự load project tổng hợp: {e}", "#e67e22")
+                self.show_toast(tr("Không thể tự load project tổng hợp: {0}").format(e), "#e67e22")
 
     def _save_to_project_file(self, targets):
         """Ctrl+S: write every page to the one project file; ask for another place when this one is unwritable."""
         paths = [path for path, _ in targets]
         page_data = dict(targets)
         name = os.path.basename(self.project_path)
-        self.statusBar.showMessage(f"Đang lưu {name}...", 0)
+        self.statusBar.showMessage(tr("Đang lưu {0}...").format(name), 0)
         try:
             self._write_project_file(self.project_path, paths, page_data)
         except OSError as exc:
             self.statusBar.clearMessage()
             QMessageBox.warning(
-                self, "Lưu Project",
-                f"Không ghi được {self.project_path}:\n{exc}\n\nHãy chọn nơi lưu khác.",
+                self, tr("Lưu Project"),
+                tr("Không ghi được {0}:\n{1}\n\nHãy chọn nơi lưu khác.").format(self.project_path, exc),
             )
             self.save_project_as()
             return
         finally:
             self.statusBar.clearMessage()
         self._save_context_memory()
-        self.show_toast(f"✅ Đã lưu {len(paths)} trang vào {name}", "#2ecc71")
+        self.show_toast(tr("✅ Đã lưu {0} trang vào {1}").format(len(paths), name), "#2ecc71")
 
     def save_project_as(self):
         """Save the project under a new name; a .mgt becomes the file Ctrl+S writes to from now on."""
         if not self.image_path and not self.image_paths:
-            QMessageBox.warning(self, "Chú ý", "Bạn chưa mở ảnh nào để lưu!")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Bạn chưa mở ảnh nào để lưu!"))
             return
 
         if self.image_path:
@@ -3972,7 +3967,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             default_name = f"{base_name}_save_as.mgt"
 
         suggested_path = os.path.join(default_dir, default_name)
-        out_json = self._ask_project_path("Lưu Project Thành (Save As...)", suggested_path)
+        out_json = self._ask_project_path(tr("Lưu Project Thành (Save As...)"), suggested_path)
         if not out_json:
             return
 
@@ -3986,13 +3981,13 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self._update_window_title()
             self._save_context_memory()
 
-            layers_note = " (KHÔNG gồm lớp inpaint - chọn đuôi .mgt để giữ lại)" if layers_dropped else ""
+            layers_note = tr(" (KHÔNG gồm lớp inpaint - chọn đuôi .mgt để giữ lại)") if layers_dropped else ""
             self.show_toast(
-                f"✅ Đã lưu file mới: {os.path.basename(out_json)}{layers_note}",
+                tr("✅ Đã lưu file mới: {0}{1}").format(os.path.basename(out_json), layers_note),
                 "#e67e22" if layers_dropped else "#2ecc71",
             )
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi Save As", f"Không thể lưu project thành file mới: {e}")
+            QMessageBox.critical(self, tr("Lỗi Save As"), tr("Không thể lưu project thành file mới: {0}").format(e))
 
     def _ask_project_path(self, title, suggested):
         """Save dialog: .mgt (project JSON + inpaint layers) first, plain .json still available."""
@@ -4008,7 +4003,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         Fonts are never written. Returns True when inpaint layers had to be left out.
         """
         name = os.path.basename(out_path)
-        with self._busy("Đang lưu", f"Đang lưu {name}...", len(image_paths)):
+        with self._busy(tr("Đang lưu"), tr("Đang lưu {0}...").format(name), len(image_paths)):
             layers = {path: get_clean_layer(path) for path in image_paths if get_clean_layer(path) is not None}
             if mgt_format.is_mgt_path(out_path):
                 export_mgt(
@@ -4017,7 +4012,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 )
                 self._clean_unsaved.difference_update(image_paths)
                 return False
-            self._update_progress_popup(label=f"Đang ghi {name}...", maximum=0)
+            self._update_progress_popup(label=tr("Đang ghi {0}...").format(name), maximum=0)
             export_combined_project(image_paths, image_ocr_data, out_path)
             return bool(layers)
 
@@ -4056,13 +4051,11 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if (self.ocr_blocks if path == self.image_path else self.image_ocr_data.get(path))
         ]
         if not loaded:
-            self.show_toast("Chưa có dữ liệu JSON nào đang nạp.", "#e67e22")
+            self.show_toast(tr("Chưa có dữ liệu JSON nào đang nạp."), "#e67e22")
             return
         reply = QMessageBox.question(
-            self, "Bỏ nạp JSON",
-            f"Gỡ toàn bộ text box và mask của {len(loaded)} trang, chỉ giữ lại ảnh?\n\n"
-            "File JSON trên đĩa không bị xóa, nhưng nếu bạn Lưu JSON ngay sau đó thì nó sẽ bị ghi đè bằng dữ liệu rỗng. "
-            "Có thể hoàn tác bằng Ctrl+Z.",
+            self, tr("Bỏ nạp JSON"),
+            tr("Gỡ toàn bộ text box và mask của {0} trang, chỉ giữ lại ảnh?\n\nFile JSON trên đĩa không bị xóa, nhưng nếu bạn Lưu JSON ngay sau đó thì nó sẽ bị ghi đè bằng dữ liệu rỗng. Có thể hoàn tác bằng Ctrl+Z.").format(len(loaded)),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -4078,30 +4071,30 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self._pdf_project_sources = {}
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.update_display()
-        self.show_toast(f"Đã bỏ nạp JSON: gỡ dữ liệu của {len(loaded)} trang", "#3498db")
+        self.show_toast(tr("Đã bỏ nạp JSON: gỡ dữ liệu của {0} trang").format(len(loaded)), "#3498db")
 
     def load_project(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Nhập text từ file", "",
+            self, tr("Nhập text từ file"), "",
             "Project (*.json *.mgt);;JSON (*.json);;MangaText + inpaint (*.mgt)",
         )
         if not path:
             return
         try:
             if mgt_format.is_mgt_path(path):
-                with self._busy("Đang nạp project", f"Đang đọc {os.path.basename(path)}..."):
+                with self._busy(tr("Đang nạp project"), tr("Đang đọc {0}...").format(os.path.basename(path))):
                     self._load_mgt_project(path)
                 return
             # ── Case 1: Combined multi-page project ───────────────────────────
             if is_combined_project(path):
                 if not self.image_paths:
                     QMessageBox.warning(
-                        self, "Chú ý",
-                        "Bạn cần mở folder ảnh trước khi load project tổng hợp."
+                        self, tr("Chú ý"),
+                        tr("Bạn cần mở folder ảnh trước khi load project tổng hợp.")
                     )
                     return
                 self.save_undo()
-                with self._busy("Đang nạp project", f"Đang đọc {os.path.basename(path)}..."):
+                with self._busy(tr("Đang nạp project"), tr("Đang đọc {0}...").format(os.path.basename(path))):
                     loaded = load_combined_project(path, self.image_paths)
                 matched = len(loaded)
                 self.leading_overflow_pages = []
@@ -4119,7 +4112,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     self.update_display()
 
                 self.show_toast(
-                    f"✅ Đã load {matched}/{len(self.image_paths)} trang từ project tổng hợp"
+                    tr("✅ Đã load {0}/{1} trang từ project tổng hợp").format(matched, len(self.image_paths))
                 )
                 self._report_missing_fonts(block for blocks in loaded.values() for block in blocks)
 
@@ -4151,12 +4144,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self.update_display()
                 self._report_missing_fonts(self.ocr_blocks)
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi", str(e))
+            QMessageBox.critical(self, tr("Lỗi"), str(e))
 
     def _load_mgt_project(self, path):
         """Text boxes from the .mgt's project.json plus its inpaint layers for the open pages."""
         if not self.image_paths:
-            QMessageBox.warning(self, "Chú ý", "Bạn cần mở folder ảnh trước khi load file .mgt.")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Bạn cần mở folder ảnh trước khi load file .mgt."))
             return
         blocks_by_path, entries, archive = load_mgt(path, self.image_paths)
         self.save_undo()
@@ -4171,8 +4164,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         layer_count = self._apply_mgt_layers(archive, entries)
         self.update_display()
         self.show_toast(
-            f"✅ Đã load {len(blocks_by_path)}/{len(self.image_paths)} trang từ {os.path.basename(path)}"
-            f" ({layer_count} lớp inpaint)"
+            tr("✅ Đã load {0}/{1} trang từ {2} ({3} lớp inpaint)").format(len(blocks_by_path), len(self.image_paths), os.path.basename(path), layer_count)
         )
         self._report_missing_fonts(block for blocks in blocks_by_path.values() for block in blocks)
 
@@ -4219,7 +4211,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def export_combined_project_action(self):
         """Merge all per-page JSON + TXT into a single combined project file."""
         if not self.image_paths:
-            QMessageBox.warning(self, "Chú ý", "Bạn cần mở folder ảnh trước khi xuất project tổng hợp.")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Bạn cần mở folder ảnh trước khi xuất project tổng hợp."))
             return
 
         # Sync current page first
@@ -4232,7 +4224,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         folder = os.path.dirname(sample_image) if sample_image else os.getcwd()
         folder_name = os.path.basename(folder) or "project"
         out_json = self._ask_project_path(
-            "Xuất Project Tổng Hợp", os.path.join(folder, folder_name + mgt_format.MGT_EXTENSION)
+            tr("Xuất Project Tổng Hợp"), os.path.join(folder, folder_name + mgt_format.MGT_EXTENSION)
         )
         if not out_json:
             return
@@ -4241,10 +4233,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if overflow_count > 0:
             reply = QMessageBox.question(
                 self,
-                "Xuất Project Tổng Hợp",
-                f"Hiện có {overflow_count} trang dữ liệu bị lệch ngoài phạm vi ảnh đang mở.\n"
-                "Khi export, các trang bị lệch này sẽ bị loại bỏ khỏi file JSON/TXT tổng hợp.\n\n"
-                "Bạn có muốn tiếp tục không?",
+                tr("Xuất Project Tổng Hợp"),
+                tr("Hiện có {0} trang dữ liệu bị lệch ngoài phạm vi ảnh đang mở.\nKhi export, các trang bị lệch này sẽ bị loại bỏ khỏi file JSON/TXT tổng hợp.\n\nBạn có muốn tiếp tục không?").format(overflow_count),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if reply != QMessageBox.StandardButton.Yes:
@@ -4256,20 +4246,20 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.trailing_overflow_pages = []
             if layers_dropped:
                 self.show_toast(
-                    "Đã xuất JSON nhưng KHÔNG gồm lớp inpaint - chọn đuôi .mgt để giữ lớp inpaint",
+                    tr("Đã xuất JSON nhưng KHÔNG gồm lớp inpaint - chọn đuôi .mgt để giữ lớp inpaint"),
                     "#e67e22",
                 )
             else:
                 self.show_toast(
-                    f"✅ Đã xuất {len(self.image_paths)} trang → {os.path.basename(out_json)}"
+                    tr("✅ Đã xuất {0} trang → {1}").format(len(self.image_paths), os.path.basename(out_json))
                 )
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi Xuất Project", str(e))
+            QMessageBox.critical(self, tr("Lỗi Xuất Project"), str(e))
 
     def open_print_dialog(self):
         """Print, or write a PDF of, the pages as shown: picture raster, masks and text vector."""
         if not self.image_paths and not self.image_path:
-            QMessageBox.warning(self, "In / Xuất PDF", "Bạn chưa mở ảnh nào.")
+            QMessageBox.warning(self, tr("In / Xuất PDF"), tr("Bạn chưa mở ảnh nào."))
             return
         if self._inline_editor is not None and not self._inline_editor.is_closed():
             self._inline_editor.commit()
@@ -4290,7 +4280,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if path and not self._is_blank_project_page(path)
         ]
         if not real_paths:
-            QMessageBox.warning(self, "Xuất CBZ", "Không có trang ảnh nào để xuất.")
+            QMessageBox.warning(self, tr("Xuất CBZ"), tr("Không có trang ảnh nào để xuất."))
             return
 
         if self.image_path and self.image_path in self.image_ocr_data:
@@ -4312,7 +4302,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         archive_name = os.path.splitext(os.path.basename(source_path))[0] + ".cbz"
         out_path, _ = QFileDialog.getSaveFileName(
             self,
-            "Xuất Manga thành CBZ",
+            tr("Xuất Manga thành CBZ"),
             os.path.join(default_dir, archive_name),
             "Comic Book ZIP (*.cbz)",
         )
@@ -4324,7 +4314,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         page_blocks = {path: self.image_ocr_data.get(path, []) for path in real_paths}
         try:
             total = len(real_paths) + (1 if cover_image_path else 0)
-            with self._busy("Đang xuất CBZ", f"Đang xuất {len(real_paths)} trang...", total):
+            with self._busy(tr("Đang xuất CBZ"), tr("Đang xuất {0} trang...").format(len(real_paths)), total):
                 output = export_cbz(
                     real_paths,
                     page_blocks,
@@ -4332,19 +4322,19 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     cover_image_path=cover_image_path,
                     cover_page_index=cover_page_index,
                     render_page=self._render_flat_image if render_images else None,
-                    progress=lambda done, count: self._busy_progress(done, count, f"Đang xuất trang {done}/{count}..."),
+                    progress=lambda done, count: self._busy_progress(done, count, tr("Đang xuất trang {0}/{1}...").format(done, count)),
                 )
             self.show_toast(
-                f"Đã xuất {len(real_paths)} trang thành {os.path.basename(output)}",
+                tr("Đã xuất {0} trang thành {1}").format(len(real_paths), os.path.basename(output)),
                 "#2ecc71",
             )
         except Exception as exc:
-            QMessageBox.critical(self, "Lỗi Xuất CBZ", str(exc))
+            QMessageBox.critical(self, tr("Lỗi Xuất CBZ"), str(exc))
 
     def export_flatten(self):
         """Export all images as flattened (translated) images into a subfolder."""
         if not self.image_paths:
-            self.show_toast("Không có ảnh nào để xuất!", "#e74c3c")
+            self.show_toast(tr("Không có ảnh nào để xuất!"), "#e74c3c")
             return
 
         # Save current page data
@@ -4359,9 +4349,9 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         exported = 0
         failed = []
-        self._show_progress_popup("Đang xuất ảnh", "Đang xuất ảnh đã dịch...", len(self.image_paths))
+        self._show_progress_popup(tr("Đang xuất ảnh"), tr("Đang xuất ảnh đã dịch..."), len(self.image_paths))
         for page_index, path in enumerate(self.image_paths):
-            self._busy_progress(page_index, len(self.image_paths), f"Đang xuất trang {page_index + 1}/{len(self.image_paths)}...")
+            self._busy_progress(page_index, len(self.image_paths), tr("Đang xuất trang {0}/{1}...").format(page_index + 1, len(self.image_paths)))
             if self._is_blank_project_page(path):
                 continue
             blocks = self.image_ocr_data.get(path, [])
@@ -4373,9 +4363,9 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 out_path = os.path.join(out_dir, f"{name}_translated{ext}")
                 lossy = ext.lower() in (".jpg", ".jpeg", ".webp")
                 if not (flat.save(out_path, quality=100) if lossy else flat.save(out_path)):
-                    raise IOError(f"Không ghi được {os.path.basename(out_path)}")
+                    raise IOError(tr("Không ghi được {0}").format(os.path.basename(out_path)))
                 exported += 1
-                self.show_toast(f"Xuất {exported}/{len(self.image_paths)}: {name}_translated{ext}", "#3498db")
+                self.show_toast(tr("Xuất {0}/{1}: {2}_translated{3}").format(exported, len(self.image_paths), name, ext), "#3498db")
                 QApplication.processEvents()
             except Exception as e:
                 failed.append((path, str(e)))
@@ -4383,14 +4373,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         if failed:
             msg = "\n".join(f"{os.path.basename(p)}: {e}" for p, e in failed)
-            QMessageBox.warning(self, "Xuất gặp lỗi", msg)
+            QMessageBox.warning(self, tr("Xuất gặp lỗi"), msg)
         else:
-            self.show_toast(f"Đã xuất {exported} ảnh vào {out_dir}", "#2ecc71")
+            self.show_toast(tr("Đã xuất {0} ảnh vào {1}").format(exported, out_dir), "#2ecc71")
 
     def import_translation(self):
         if not self.ocr_blocks:
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Chọn file bản dịch", "", "Text (*.txt)")
+        path, _ = QFileDialog.getOpenFileName(self, tr("Chọn file bản dịch"), "", "Text (*.txt)")
         if not path:
             return
         try:
@@ -4404,24 +4394,24 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.block_list_panel.update_blocks(self.ocr_blocks)
             self.update_display()
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi", str(e))
+            QMessageBox.critical(self, tr("Lỗi"), str(e))
 
     def import_pdf_text(self):
         """Import embedded PDF OCR text into existing image text boxes after review."""
         if self._pdf_page_data:
             QMessageBox.information(
                 self,
-                "Import text từ PDF",
-                "Lệnh này dùng khi đang mở project ảnh. PDF đang mở đã có luồng text layer riêng.",
+                tr("Import text từ PDF"),
+                tr("Lệnh này dùng khi đang mở project ảnh. PDF đang mở đã có luồng text layer riêng."),
             )
             return
         image_paths = list(self.image_paths or ([self.image_path] if self.image_path else []))
         if not image_paths:
-            QMessageBox.information(self, "Import text từ PDF", "Hãy mở project ảnh trước.")
+            QMessageBox.information(self, tr("Import text từ PDF"), tr("Hãy mở project ảnh trước."))
             return
 
         pdf_path, _ = QFileDialog.getOpenFileName(
-            self, "Chọn PDF có text OCR", "", "PDF (*.pdf)",
+            self, tr("Chọn PDF có text OCR"), "", "PDF (*.pdf)",
         )
         if not pdf_path:
             return
@@ -4429,8 +4419,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             pdf_pages = extract_pdf_text_pages(pdf_path)
             if len(pdf_pages) != len(image_paths):
                 raise ValueError(
-                    f"Số trang không khớp: PDF có {len(pdf_pages)} trang, "
-                    f"project ảnh có {len(image_paths)} trang."
+                    tr("Số trang không khớp: PDF có {0} trang, project ảnh có {1} trang.").format(len(pdf_pages), len(image_paths))
                 )
 
             page_blocks = []
@@ -4438,7 +4427,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             for path in image_paths:
                 pixmap = self.pixmap if path == self.image_path and self.pixmap else load_pixmap(path)
                 if pixmap.isNull():
-                    raise ValueError(f"Không đọc được ảnh trang: {os.path.basename(path)}")
+                    raise ValueError(tr("Không đọc được ảnh trang: {0}").format(os.path.basename(path)))
                 blocks = self.ocr_blocks if path == self.image_path else self.image_ocr_data.get(path, [])
                 page_blocks.append(blocks)
                 image_page_info.append({
@@ -4450,7 +4439,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             records = build_pdf_text_import_records(pdf_pages, image_page_info, page_blocks)
             if not records:
                 QMessageBox.information(
-                    self, "Import text từ PDF", "PDF không có text layer OCR có thể trích xuất.",
+                    self, tr("Import text từ PDF"), tr("PDF không có text layer OCR có thể trích xuất."),
                 )
                 return
             dialog = PdfTextImportDialog(records, page_blocks, self)
@@ -4460,7 +4449,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             values = dialog.values()
             changes = aggregate_pdf_text_import(values["rows"])
             if not changes:
-                QMessageBox.information(self, "Import text từ PDF", "Không có dòng nào được chọn để áp dụng.")
+                QMessageBox.information(self, tr("Import text từ PDF"), tr("Không có dòng nào được chọn để áp dụng."))
                 return
 
             affected_paths = list(dict.fromkeys(change["page_path"] for change in changes))
@@ -4490,13 +4479,13 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self.block_list_panel.update_blocks(self.ocr_blocks)
                 self._set_display_language(slot)
                 self.update_display()
-            created_note = f", tạo mới {created} textbox không mask" if created else ""
+            created_note = tr(", tạo mới {0} textbox không mask").format(created) if created else ""
             self.show_toast(
-                f"Đã import text PDF vào {len(changes)} textbox trên {len(affected_paths)} trang{created_note}.",
+                tr("Đã import text PDF vào {0} textbox trên {1} trang{2}.").format(len(changes), len(affected_paths), created_note),
                 "#2ecc71",
             )
         except Exception as exc:
-            QMessageBox.critical(self, "Import text từ PDF", str(exc))
+            QMessageBox.critical(self, tr("Import text từ PDF"), str(exc))
 
     def open_json_sync_dialog(self):
         """Open the JSON project synchronization dialog."""
@@ -4520,7 +4509,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         cached = getattr(self, "_gemini_live_models", None)
         if cached and cached[0] == api_key:
             return list(cached[1])
-        self._show_progress_popup("Gemini", "Đang tải danh sách model Gemini...")
+        self._show_progress_popup("Gemini", tr("Đang tải danh sách model Gemini..."))
         try:
             models = self._run_background_call(lambda: fetch_gemini_models(api_key))
         except Exception as exc:
@@ -4568,7 +4557,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     api_key, accepted = QInputDialog.getText(
                         self,
                         "Gemini API Key",
-                        "Nhập Google Gemini API key:\n(Lấy tại https://aistudio.google.com/apikey)",
+                        tr("Nhập Google Gemini API key:\n(Lấy tại https://aistudio.google.com/apikey)"),
                     )
                     if not accepted or not api_key.strip():
                         return None
@@ -4588,7 +4577,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     api_key, accepted = QInputDialog.getText(
                         self,
                         "OpenAI API Key",
-                        "Nhập OpenAI API key (Cloud GPT):",
+                        tr("Nhập OpenAI API key (Cloud GPT):"),
                     )
                     if not accepted or not api_key.strip():
                         return None
@@ -4609,9 +4598,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 if not available_models:
                     QMessageBox.warning(
                         self,
-                        "Chưa có model Ollama",
-                        "Ollama đang chạy nhưng chưa có model nào.\n"
-                        "Hãy tải model, ví dụ: ollama pull translategemma",
+                        tr("Chưa có model Ollama"),
+                        tr("Ollama đang chạy nhưng chưa có model nào.\nHãy tải model, ví dụ: ollama pull translategemma"),
                     )
                     return None
                 resolved_model = self._resolve_available_model(model_name, available_models)
@@ -4624,9 +4612,9 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 translator.max_retries = 1
                 model_name = resolved_model
             else:
-                raise RuntimeError(f"Provider AI không được hỗ trợ: {provider}")
+                raise RuntimeError(tr("Provider AI không được hỗ trợ: {0}").format(provider))
         except Exception as exc:
-            QMessageBox.critical(self, "Lỗi AI", str(exc))
+            QMessageBox.critical(self, tr("Lỗi AI"), str(exc))
             return None
 
         self.settings.setValue("ai_review_provider", provider)
@@ -4665,7 +4653,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def _proofread_ai_batch(self, records, source_language, target_language, provider, translator):
         prompt = build_proofreading_prompt(records, source_language, target_language)
         if provider not in ("Gemini", "OpenAI (Cloud GPT)", "OpenAI Compatible"):
-            raise RuntimeError("Proofreading cần Gemini, OpenAI Cloud, hoặc OpenAI Compatible/Ollama.")
+            raise RuntimeError(tr("Proofreading cần Gemini, OpenAI Cloud, hoặc OpenAI Compatible/Ollama."))
         response_text = self._complete_review_text(
             provider,
             translator,
@@ -4677,7 +4665,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def _translation_spellcheck_ai_batch(self, records, target_language, provider, translator):
         prompt = build_translation_spellcheck_prompt(records, target_language)
         if provider not in ("Gemini", "OpenAI (Cloud GPT)", "OpenAI Compatible"):
-            raise RuntimeError("Sửa chính tả cần Gemini, OpenAI Cloud, hoặc OpenAI Compatible/Ollama.")
+            raise RuntimeError(tr("Sửa chính tả cần Gemini, OpenAI Cloud, hoặc OpenAI Compatible/Ollama."))
         response_text = self._complete_review_text(
             provider,
             translator,
@@ -4714,18 +4702,18 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def open_translation_spellcheck(self):
         slot_label, accepted = QInputDialog.getItem(
             self,
-            "AI sửa chính tả",
-            "Chọn cột cần kiểm tra:",
-            ["Dịch 1", "Dịch 2"],
+            tr("AI sửa chính tả"),
+            tr("Chọn cột cần kiểm tra:"),
+            [tr("Dịch 1"), tr("Dịch 2")],
             self._active_translation_slot(),
             False,
         )
         if not accepted:
             return
-        translation_index = 0 if slot_label == "Dịch 1" else 1
+        translation_index = 0 if untr(slot_label) == "Dịch 1" else 1
         records = self._build_translation_spellcheck_records(translation_index)
         if not records:
-            self.show_toast(f"{slot_label} chưa có nội dung để kiểm tra.", "#e67e22")
+            self.show_toast(tr("{0} chưa có nội dung để kiểm tra.").format(slot_label), "#e67e22")
             return
 
         target_language = LANG_NAMES.get(self._get_target_lang(), self._get_target_lang())
@@ -4744,7 +4732,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if review_session.get("key") != session_key:
                 translator = self._create_review_translator(provider, model)
                 if translator is None:
-                    raise RuntimeError("Không thể khởi tạo AI đã chọn.")
+                    raise RuntimeError(tr("Không thể khởi tạo AI đã chọn."))
                 review_session.update(key=session_key, translator=translator)
             return self._run_background_call(
                 lambda: self._translation_spellcheck_ai_batch(
@@ -4789,7 +4777,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self._set_display_language(translation_index + 1)
         self.update_display()
         self.show_toast(
-            f"Đã sửa chính tả {len(changes)} dòng trong {slot_label}.",
+            tr("Đã sửa chính tả {0} dòng trong {1}.").format(len(changes), slot_label),
             "#2ecc71",
         )
 
@@ -4817,7 +4805,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """Cross-check OCR and both translations for a chosen range of pages."""
         paths, records = self._build_proofreading_records()
         if not records:
-            self.show_toast("Chưa có text box để proofreading.", "#e67e22")
+            self.show_toast(tr("Chưa có text box để proofreading."), "#e67e22")
             return
 
         source_language = LANG_NAMES.get(self._get_source_lang(), self._get_source_lang())
@@ -4839,7 +4827,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if review_session.get("key") != session_key:
                 translator = self._create_review_translator(provider, model)
                 if translator is None:
-                    raise RuntimeError("Không thể khởi tạo AI đã chọn.")
+                    raise RuntimeError(tr("Không thể khởi tạo AI đã chọn."))
                 review_session.update(key=session_key, translator=translator)
             return self._run_background_call(
                 lambda: self._proofread_ai_batch(
@@ -4891,7 +4879,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.image_ocr_data[self.image_path] = self.ocr_blocks
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.update_display()
-        self.show_toast(f"Đã áp dụng AI proofreading cho {len(changes)} box.", "#2ecc71")
+        self.show_toast(tr("Đã áp dụng AI proofreading cho {0} box.").format(len(changes)), "#2ecc71")
 
     def _ensure_translator(self):
         """Ensure translator is initialized based on selected provider."""
@@ -4911,7 +4899,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 api_key, ok = QInputDialog.getText(
                     self,
                     "OpenAI API Key",
-                    "Nhập OpenAI API key (Cloud GPT):",
+                    tr("Nhập OpenAI API key (Cloud GPT):"),
                 )
                 if not ok or not api_key.strip():
                     return False
@@ -4934,7 +4922,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self._attach_key_usage(self.translator, provider, api_key)
                 return True
             except Exception as e:
-                QMessageBox.critical(self, "Lỗi Translator", str(e))
+                QMessageBox.critical(self, tr("Lỗi Translator"), str(e))
                 return False
 
         if provider == "OpenAI Compatible":
@@ -4946,9 +4934,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 if not available_models:
                     QMessageBox.warning(
                         self,
-                        "Chưa có model Ollama",
-                        "Ollama đang chạy nhưng chưa có model nào.\n"
-                        "Hãy tải model, ví dụ: ollama pull translategemma",
+                        tr("Chưa có model Ollama"),
+                        tr("Ollama đang chạy nhưng chưa có model nào.\nHãy tải model, ví dụ: ollama pull translategemma"),
                     )
                     return False
                 resolved_model = self._resolve_available_model(model_name, available_models)
@@ -4957,13 +4944,13 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                     self.ribbon.model_combo.blockSignals(True)
                     self.ribbon.model_combo.setCurrentText(model_name)
                     self.ribbon.model_combo.blockSignals(False)
-                    self.show_toast(f"Đã chọn model Ollama: {model_name}", "#3498db")
+                    self.show_toast(tr("Đã chọn model Ollama: {0}").format(model_name), "#3498db")
             # For OpenAI official, need API key; for Ollama/LM Studio, key is optional
             api_key = self.settings.value("openai_api_key", "")
             if "openai.com" in base_url and not api_key:
                 api_key, ok = QInputDialog.getText(
                     self, "OpenAI API Key",
-                    "Nhập OpenAI API key:",
+                    tr("Nhập OpenAI API key:"),
                 )
                 if not ok or not api_key.strip():
                     return False
@@ -4977,14 +4964,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self.translator.max_retries = 1
                 return True
             except Exception as e:
-                QMessageBox.critical(self, "Lỗi Translator", str(e))
+                QMessageBox.critical(self, tr("Lỗi Translator"), str(e))
                 return False
         elif provider == "Gemini":
             api_key = (self.settings.value("gemini_api_key", "") or "").strip()
             if not api_key:
                 api_key, ok = QInputDialog.getText(
                     self, "Gemini API Key",
-                    "Nhập Google Gemini API key:\n(Lấy tại https://aistudio.google.com/apikey)",
+                    tr("Nhập Google Gemini API key:\n(Lấy tại https://aistudio.google.com/apikey)"),
                 )
                 if not ok or not api_key.strip():
                     return False
@@ -5006,7 +4993,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self.translator.allow_model_fallback = False
                 return True
             except Exception as e:
-                QMessageBox.critical(self, "Lỗi Translator", str(e))
+                QMessageBox.critical(self, tr("Lỗi Translator"), str(e))
                 self.settings.remove("gemini_api_key")
                 return False
         elif provider == "Google (Deep Translator)":
@@ -5014,21 +5001,21 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self.translator = ExternalSimpleTranslator(backend="google")
                 return True
             except Exception as e:
-                QMessageBox.critical(self, "Lỗi Translator", str(e))
+                QMessageBox.critical(self, tr("Lỗi Translator"), str(e))
                 return False
         elif provider == "Bing (translators)":
             try:
                 self.translator = ExternalSimpleTranslator(backend="bing")
                 return True
             except Exception as e:
-                QMessageBox.critical(self, "Lỗi Translator", str(e))
+                QMessageBox.critical(self, tr("Lỗi Translator"), str(e))
                 return False
         elif provider == "Baidu (translators)":
             try:
                 self.translator = ExternalSimpleTranslator(backend="baidu")
                 return True
             except Exception as e:
-                QMessageBox.critical(self, "Lỗi Translator", str(e))
+                QMessageBox.critical(self, tr("Lỗi Translator"), str(e))
                 return False
         elif provider == "Helsinki-NLP (HF)":
             try:
@@ -5036,10 +5023,10 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self.translator = ExternalSimpleTranslator(backend="hf", model_name=hf_model)
                 return True
             except Exception as e:
-                QMessageBox.critical(self, "Lỗi Translator", str(e))
+                QMessageBox.critical(self, tr("Lỗi Translator"), str(e))
                 return False
         else:
-            QMessageBox.warning(self, "Provider không hợp lệ", f"Provider chưa được hỗ trợ: {provider}")
+            QMessageBox.warning(self, tr("Provider không hợp lệ"), tr("Provider chưa được hỗ trợ: {0}").format(provider))
             return False
 
     def open_api_key_manager(self):
@@ -5053,23 +5040,23 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         register_builtin_fonts()
         families = load_user_fonts(self.runtime_layout.get("fonts_dir"))
         if families:
-            self.show_toast(f"Đã nạp {len(set(families))} font của bạn", "#3498db")
+            self.show_toast(tr("Đã nạp {0} font của bạn").format(len(set(families))), "#3498db")
 
     def import_fonts_action(self):
         """Tools > Import font: copy font files into the user's own font folder and use them straight away."""
         paths, _ = QFileDialog.getOpenFileNames(
-            self, "Nhập font", "",
+            self, tr("Nhập font"), "",
             "Font (" + " ".join("*" + extension for extension in USER_FONT_EXTENSIONS) + ")",
         )
         if not paths:
             return
         families, rejected = import_fonts(paths, self.runtime_layout.get("fonts_dir"))
         if rejected:
-            QMessageBox.warning(self, "Nhập font", "Không đọc được:\n" + "\n".join(rejected))
+            QMessageBox.warning(self, tr("Nhập font"), tr("Không đọc được:\n") + "\n".join(rejected))
         if families:
             refresh_installed_families()
             self.update_display()
-            self.show_toast(f"✅ Đã nhập {len(set(families))} font: {', '.join(sorted(set(families))[:4])}", "#2ecc71", 6000)
+            self.show_toast(tr("✅ Đã nhập {0} font: {1}").format(len(set(families)), ', '.join(sorted(set(families))[:4])), "#2ecc71", 6000)
 
     def _report_missing_fonts(self, blocks):
         """Name the fonts a loaded project uses that this computer lacks; their text shows in a stand-in until imported."""
@@ -5077,8 +5064,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if missing:
             shown = ", ".join(missing[:4]) + ("…" if len(missing) > 4 else "")
             self.show_toast(
-                f"⚠️ Thiếu font: {shown}. Tạm hiển thị bằng {default_font_family()}; "
-                "dùng Công cụ > Nhập font để thêm font đó.",
+                tr("⚠️ Thiếu font: {0}. Tạm hiển thị bằng {1}; dùng Công cụ > Nhập font để thêm font đó.").format(shown, default_font_family()),
                 "#e67e22",
                 9000,
             )
@@ -5160,16 +5146,16 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return True
         cmd = [sys.executable, "-m", "pip", "install", *packages]
         try:
-            self.show_toast(f"Đang cài dependency: {', '.join(packages)}", "#3498db")
+            self.show_toast(tr("Đang cài dependency: {0}").format(', '.join(packages)), "#3498db")
             QApplication.processEvents()
             completed = subprocess.run(cmd, capture_output=True, text=True, check=False)
             if completed.returncode != 0:
                 details = (completed.stderr or completed.stdout or "").strip()
-                QMessageBox.critical(self, "Lỗi cài dependency", details[-1500:] if details else "Cài package thất bại")
+                QMessageBox.critical(self, tr("Lỗi cài dependency"), details[-1500:] if details else tr("Cài package thất bại"))
                 return False
             return True
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi cài dependency", str(e))
+            QMessageBox.critical(self, tr("Lỗi cài dependency"), str(e))
             return False
 
     def _ensure_provider_dependencies(self, provider):
@@ -5187,10 +5173,10 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         reply = QMessageBox.question(
             self,
-            "Thiếu dependency",
-            "Provider hiện tại đang thiếu package:\n"
+            tr("Thiếu dependency"),
+            tr("Provider hiện tại đang thiếu package:\n")
             + "\n".join(f"- {pkg}" for pkg in package_list)
-            + "\n\nBạn có muốn cài tự động ngay bây giờ không?",
+            + tr("\n\nBạn có muốn cài tự động ngay bây giờ không?"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -5204,8 +5190,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if not self._is_module_available(module_name):
                 QMessageBox.warning(
                     self,
-                    "Dependency chưa sẵn sàng",
-                    f"Module '{module_name}' chưa được nhận diện sau khi cài. Hãy thử mở lại ứng dụng.",
+                    tr("Dependency chưa sẵn sàng"),
+                    tr("Module '{0}' chưa được nhận diện sau khi cài. Hãy thử mở lại ứng dụng.").format(module_name),
                 )
                 return False
         return True
@@ -5294,20 +5280,18 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             QMessageBox.information(
                 self,
                 "Auto-install Ollama",
-                "Auto-install hiện chỉ bật sẵn cho Windows.\n"
-                "Linux/macOS: hãy cài theo hướng dẫn tại https://ollama.com/download",
+                tr("Auto-install hiện chỉ bật sẵn cho Windows.\nLinux/macOS: hãy cài theo hướng dẫn tại https://ollama.com/download"),
             )
             return False
         if shutil.which("winget") is None:
             QMessageBox.warning(
                 self,
-                "Thiếu winget",
-                "Không tìm thấy winget để cài tự động Ollama.\n"
-                "Hãy cài thủ công từ https://ollama.com/download",
+                tr("Thiếu winget"),
+                tr("Không tìm thấy winget để cài tự động Ollama.\nHãy cài thủ công từ https://ollama.com/download"),
             )
             return False
         try:
-            self.show_toast("Đang cài Ollama bằng winget...", "#3498db")
+            self.show_toast(tr("Đang cài Ollama bằng winget..."), "#3498db")
             QApplication.processEvents()
             cmd = [
                 "winget",
@@ -5323,13 +5307,13 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 details = (result.stderr or result.stdout or "").strip()
                 QMessageBox.critical(
                     self,
-                    "Cài Ollama thất bại",
-                    details[-1500:] if details else "winget install thất bại",
+                    tr("Cài Ollama thất bại"),
+                    details[-1500:] if details else tr("winget install thất bại"),
                 )
                 return False
             return True
         except Exception as e:
-            QMessageBox.critical(self, "Cài Ollama thất bại", str(e))
+            QMessageBox.critical(self, tr("Cài Ollama thất bại"), str(e))
             return False
 
     def _ensure_ollama_runtime(self, interactive=False):
@@ -5341,8 +5325,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if interactive and not cli_ok:
             reply = QMessageBox.question(
                 self,
-                "Thiếu Ollama",
-                "Chưa phát hiện Ollama trên máy.\nBạn có muốn cài tự động ngay bây giờ không?",
+                tr("Thiếu Ollama"),
+                tr("Chưa phát hiện Ollama trên máy.\nBạn có muốn cài tự động ngay bây giờ không?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if reply == QMessageBox.StandardButton.Yes:
@@ -5353,10 +5337,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if interactive and cli_ok and not server_ok:
             QMessageBox.information(
                 self,
-                "Ollama chưa chạy",
-                "Đã phát hiện Ollama nhưng server chưa chạy trên cổng 11434.\n"
-                "Hãy chạy lệnh: ollama serve\n"
-                "và tải model: ollama pull gemma3",
+                tr("Ollama chưa chạy"),
+                tr("Đã phát hiện Ollama nhưng server chưa chạy trên cổng 11434.\nHãy chạy lệnh: ollama serve\nvà tải model: ollama pull gemma3"),
             )
             return False
 
@@ -5367,21 +5349,20 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return True
         reply = QMessageBox.question(
             self,
-            "Thiếu model Translator (HF)",
-            f"Chưa tìm thấy model '{model_name}' trong thư mục local model.\n"
-            "Bạn có muốn tải model này ngay bây giờ không?",
+            tr("Thiếu model Translator (HF)"),
+            tr("Chưa tìm thấy model '{0}' trong thư mục local model.\nBạn có muốn tải model này ngay bây giờ không?").format(model_name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
             return False
         try:
-            self.show_toast(f"Đang tải model HF: {model_name}", "#3498db")
+            self.show_toast(tr("Đang tải model HF: {0}").format(model_name), "#3498db")
             QApplication.processEvents()
             temp_translator = ExternalSimpleTranslator(backend="hf", model_name=model_name)
             temp_translator.translate_batch(["テスト"], source="ja", target="en")
             return True
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi tải model HF", str(e))
+            QMessageBox.critical(self, tr("Lỗi tải model HF"), str(e))
             return False
 
     def check_and_setup_ai_runtime(self):
@@ -5390,18 +5371,18 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         core_missing, translator_missing = self._collect_missing_by_category()
         missing_packages = core_missing + translator_missing
 
-        dep_report = ["Kiểm tra dependency:"]
-        dep_report.append("- OCR/Core: OK" if not core_missing else "- OCR/Core thiếu: " + ", ".join(core_missing))
-        dep_report.append("- Translator: OK" if not translator_missing else "- Translator thiếu: " + ", ".join(translator_missing))
+        dep_report = [tr("Kiểm tra dependency:")]
+        dep_report.append("- OCR/Core: OK" if not core_missing else tr("- OCR/Core thiếu: ") + ", ".join(core_missing))
+        dep_report.append("- Translator: OK" if not translator_missing else tr("- Translator thiếu: ") + ", ".join(translator_missing))
 
         if missing_packages:
             reply = QMessageBox.question(
                 self,
-                "Thiếu dependency",
+                tr("Thiếu dependency"),
                 "\n".join(dep_report)
-                + "\n\nTổng package cần cài:\n"
+                + tr("\n\nTổng package cần cài:\n")
                 + "\n".join(f"- {pkg}" for pkg in missing_packages)
-                + "\n\nBạn có muốn cài tự động ngay bây giờ không?",
+                + tr("\n\nBạn có muốn cài tự động ngay bây giờ không?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if reply == QMessageBox.StandardButton.Yes:
@@ -5410,7 +5391,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             else:
                 return
         else:
-            QMessageBox.information(self, "Dependency", "OCR/Core và Translator dependency đều đã sẵn sàng.")
+            QMessageBox.information(self, "Dependency", tr("OCR/Core và Translator dependency đều đã sẵn sàng."))
 
         status = self.ocr_manager.runtime_status()
         ocr_missing = []
@@ -5424,19 +5405,19 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if ocr_missing:
             reply = QMessageBox.question(
                 self,
-                "Thiếu model OCR",
-                "Thiếu các model OCR:\n"
+                tr("Thiếu model OCR"),
+                tr("Thiếu các model OCR:\n")
                 + "\n".join(f"- {name}" for name in ocr_missing)
-                + "\n\nBạn có muốn tải/cài ngay bây giờ không?",
+                + tr("\n\nBạn có muốn tải/cài ngay bây giờ không?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if reply == QMessageBox.StandardButton.Yes:
                 try:
-                    self.show_toast("Đang tải model OCR...", "#3498db")
+                    self.show_toast(tr("Đang tải model OCR..."), "#3498db")
                     QApplication.processEvents()
                     self.ocr_manager.ensure_models()
                 except Exception as e:
-                    QMessageBox.critical(self, "Lỗi tải model OCR", str(e))
+                    QMessageBox.critical(self, tr("Lỗi tải model OCR"), str(e))
                     return
             else:
                 return
@@ -5450,10 +5431,10 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if missing_hf_models:
             reply = QMessageBox.question(
                 self,
-                "Thiếu model Translator (HF)",
-                "Thiếu các model HF:\n"
+                tr("Thiếu model Translator (HF)"),
+                tr("Thiếu các model HF:\n")
                 + "\n".join(f"- {name}" for name in missing_hf_models)
-                + "\n\nBạn có muốn tải tất cả ngay bây giờ không?",
+                + tr("\n\nBạn có muốn tải tất cả ngay bây giờ không?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if reply == QMessageBox.StandardButton.Yes:
@@ -5466,16 +5447,16 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         ollama_cli = self._is_ollama_cli_available()
         ollama_server = self._is_ollama_server_reachable()
         ollama_lines = []
-        ollama_lines.append(f"- Ollama CLI: {'OK' if ollama_cli else 'Thiếu'}")
-        ollama_lines.append(f"- Ollama server (localhost:11434): {'OK' if ollama_server else 'Chưa chạy'}")
+        ollama_lines.append(f"- Ollama CLI: {'OK' if ollama_cli else tr("Thiếu")}")
+        ollama_lines.append(f"- Ollama server (localhost:11434): {'OK' if ollama_server else tr("Chưa chạy")}")
 
         if not ollama_cli:
             reply = QMessageBox.question(
                 self,
-                "Thiếu Ollama",
-                "Kiểm tra OpenAI Compatible (local) phát hiện:\n"
+                tr("Thiếu Ollama"),
+                tr("Kiểm tra OpenAI Compatible (local) phát hiện:\n")
                 + "\n".join(ollama_lines)
-                + "\n\nBạn có muốn cài Ollama tự động không?",
+                + tr("\n\nBạn có muốn cài Ollama tự động không?"),
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
             if reply == QMessageBox.StandardButton.Yes:
@@ -5487,19 +5468,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if ollama_cli and not ollama_server:
             QMessageBox.information(
                 self,
-                "Ollama chưa chạy",
-                "Ollama đã cài nhưng server chưa chạy.\n"
-                "Hãy chạy: ollama serve\n"
-                "Sau đó pull model ví dụ: ollama pull gemma3",
+                tr("Ollama chưa chạy"),
+                tr("Ollama đã cài nhưng server chưa chạy.\nHãy chạy: ollama serve\nSau đó pull model ví dụ: ollama pull gemma3"),
             )
 
         info = (
-            "Môi trường AI đã sẵn sàng.\n\n"
-            f"Fonts: {self.runtime_layout['fonts_dir']}\n"
-            f"Models: {self.runtime_layout['models_dir']}\n"
-            f"Cache: {self.runtime_layout['cache_dir']}\n"
-            f"Ollama CLI: {'OK' if ollama_cli else 'Thiếu'}\n"
-            f"Ollama server: {'OK' if ollama_server else 'Chưa chạy'}"
+            tr("Môi trường AI đã sẵn sàng.\n\nFonts: {0}\nModels: {1}\nCache: {2}\nOllama CLI: {3}\nOllama server: {4}").format(self.runtime_layout['fonts_dir'], self.runtime_layout['models_dir'], self.runtime_layout['cache_dir'], 'OK' if ollama_cli else 'Thiếu', 'OK' if ollama_server else 'Chưa chạy')
         )
         QMessageBox.information(self, "AI Runtime OK", info)
 
@@ -5514,7 +5488,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             "Tiếng Nhật": "ja", "Tiếng Anh": "en", "Tiếng Việt": "vi", "Tiếng Trung": "zh",
             "Tiếng Trung (ngang)": "zh", "Tiếng Trung (dọc phải→trái)": "zh",
         }
-        return lang_map.get(self.lang_combo.currentText(), "ja")
+        return lang_map.get(untr(self.lang_combo.currentText()), "ja")
 
     def _get_target_lang(self):
         """Get target language from translate tab combo."""
@@ -5536,7 +5510,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def translate_current(self):
         """Translate all blocks on the current page using Gemini AI."""
         if not self.ocr_blocks:
-            self.show_toast("Không có text block nào để dịch!", "#e74c3c")
+            self.show_toast(tr("Không có text block nào để dịch!"), "#e74c3c")
             return
         if not self._ensure_translator():
             return
@@ -5545,7 +5519,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         source = self._get_source_lang()
         target = self._get_target_lang()
 
-        self.show_toast(f"Đang dịch {len(texts)} blocks ({source}→{target})...", "#3498db")
+        self.show_toast(tr("Đang dịch {0} blocks ({1}→{2})...").format(len(texts), source, target), "#3498db")
         QApplication.processEvents()
 
         try:
@@ -5553,21 +5527,21 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.translator.custom_prompt = self._translation_prompt()
             self._show_progress_popup(
                 "AI Translate",
-                f"Đang dịch {len(texts)} blocks ({source}→{target})...",
+                tr("Đang dịch {0} blocks ({1}→{2})...").format(len(texts), source, target),
             )
             if self._is_offline_translate_mode():
                 translations = []
                 for idx, text in enumerate(texts, start=1):
                     self._update_progress_popup(
                         idx - 1,
-                        f"Offline: dịch block {idx}/{len(texts)}",
+                        tr("Offline: dịch block {0}/{1}").format(idx, len(texts)),
                         len(texts),
                     )
                     out, _, _ = self._translate_texts_best_effort(
                         [text], source, target, f"current-block-{idx}"
                     )
                     translations.append(out[0] if out else text)
-                self._update_progress_popup(len(texts), "Hoàn tất", len(texts))
+                self._update_progress_popup(len(texts), tr("Hoàn tất"), len(texts))
             else:
                 translations = self.translator.translate_batch(
                     texts, source, target, self.context_memory
@@ -5592,17 +5566,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.block_list_panel.update_blocks(self.ocr_blocks)
             # Switch display to active translation slot.
             self._set_display_language(2 if target_slot == 1 else 1)
-            self.show_toast(f"Đã dịch xong {len(translations)} blocks!", "#2ecc71")
+            self.show_toast(tr("Đã dịch xong {0} blocks!").format(len(translations)), "#2ecc71")
         except QuotaExceededError as e:
             QMessageBox.warning(
-                self, "Hết Quota",
-                f"{e}\n\nGợi ý:\n"
-                "- Chờ quota reset (thường 1 phút hoặc 1 ngày)\n"
-                "- Chuyển sang provider 'OpenAI Compatible' với Ollama (miễn phí, chạy local)\n"
-                "- Dùng API key trả phí"
+                self, tr("Hết Quota"),
+                tr("{0}\n\nGợi ý:\n- Chờ quota reset (thường 1 phút hoặc 1 ngày)\n- Chuyển sang provider 'OpenAI Compatible' với Ollama (miễn phí, chạy local)\n- Dùng API key trả phí").format(e)
             )
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi Dịch", str(e))
+            QMessageBox.critical(self, tr("Lỗi Dịch"), str(e))
         finally:
             self._close_progress_popup()
 
@@ -5938,7 +5909,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def translate_all(self):
         """Translate all pages using Gemini AI with context memory."""
         if not self.image_paths:
-            self.show_toast("Không có ảnh nào để dịch!", "#e74c3c")
+            self.show_toast(tr("Không có ảnh nào để dịch!"), "#e74c3c")
             return
 
         if self.image_path:
@@ -5951,7 +5922,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if self.image_ocr_data.get(path)
         ]
         if not pages_with_data:
-            self.show_toast("Chưa có OCR data! Hãy chạy OCR trước.", "#e74c3c")
+            self.show_toast(tr("Chưa có OCR data! Hãy chạy OCR trước."), "#e74c3c")
             return
         if not self._ensure_translator():
             return
@@ -5962,9 +5933,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         total = len(pages_with_data)
         reply = QMessageBox.question(
-            self, "Dịch tất cả",
-            f"Dịch {total} trang ({source}→{target})?\n"
-            f"{self._translation_summary()}",
+            self, tr("Dịch tất cả"),
+            tr("Dịch {0} trang ({1}→{2})?\n{3}").format(total, source, target, self._translation_summary()),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -5974,7 +5944,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         total_blocks = sum(len(blocks) for _, blocks in pages_with_data)
         self.show_toast(
-            f"Đang dịch {total_blocks} blocks từ {total} trang ({source}→{target})...", "#3498db"
+            tr("Đang dịch {0} blocks từ {1} trang ({2}→{3})...").format(total_blocks, total, source, target), "#3498db"
         )
         QApplication.processEvents()
 
@@ -5989,7 +5959,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             )
             self._show_progress_popup(
                 "AI Translate",
-                f"Đang dịch {total_blocks} blocks từ {total} trang...",
+                tr("Đang dịch {0} blocks từ {1} trang...").format(total_blocks, total),
                 maximum=max(1, len(planned_batches)),
             )
 
@@ -6000,7 +5970,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 current_req = done if done >= total_req else done + 1
                 self._update_progress_popup(
                     done,
-                    f"Đang dịch request {current_req}/{total_req} | {sample_pages}",
+                    tr("Đang dịch request {0}/{1} | {2}").format(current_req, total_req, sample_pages),
                     total_req,
                 )
 
@@ -6017,8 +5987,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         except QuotaExceededError as e:
             failed.append(("all", str(e)))
             QMessageBox.warning(
-                self, "Hết Quota",
-                f"{e}\n\nGợi ý: Chuyển sang 'OpenAI Compatible' hoặc chờ quota reset."
+                self, tr("Hết Quota"),
+                tr("{0}\n\nGợi ý: Chuyển sang 'OpenAI Compatible' hoặc chờ quota reset.").format(e)
             )
         except Exception as e:
             failed.append(("all", str(e)))
@@ -6032,19 +6002,19 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         if failed:
             msg = "\n".join(f"{e}" for _, e in failed)
-            QMessageBox.warning(self, "Dịch gặp lỗi", msg)
+            QMessageBox.warning(self, tr("Dịch gặp lỗi"), msg)
         elif failed_items > 0:
             self.show_toast(
-                f"Dịch xong một phần: {total_blocks - failed_items}/{total_blocks} blocks thành công",
+                tr("Dịch xong một phần: {0}/{1} blocks thành công").format(total_blocks - failed_items, total_blocks),
                 "#f39c12",
             )
         else:
-            self.show_toast(f"Đã dịch xong {total_blocks} blocks / {total} trang!", "#2ecc71")
+            self.show_toast(tr("Đã dịch xong {0} blocks / {1} trang!").format(total_blocks, total), "#2ecc71")
         self._close_progress_popup()
 
     def _ask_page_range(self, total_pages):
         dialog = QDialog(self)
-        dialog.setWindowTitle("Chọn khoảng trang")
+        dialog.setWindowTitle(tr("Chọn khoảng trang"))
         layout = QVBoxLayout(dialog)
         form = QFormLayout()
 
@@ -6055,8 +6025,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         end_spin.setRange(1, total_pages)
         end_spin.setValue(total_pages)
 
-        form.addRow("Từ trang:", start_spin)
-        form.addRow("Đến trang:", end_spin)
+        form.addRow(tr("Từ trang:"), start_spin)
+        form.addRow(tr("Đến trang:"), end_spin)
         layout.addLayout(form)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel, parent=dialog)
@@ -6076,7 +6046,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def translate_range(self):
         """Translate pages in a given range (start to end inclusive)."""
         if not self.image_paths:
-            self.show_toast("Không có ảnh nào để dịch!", "#e74c3c")
+            self.show_toast(tr("Không có ảnh nào để dịch!"), "#e74c3c")
             return
         
         if self.image_path:
@@ -6089,7 +6059,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if self.image_ocr_data.get(path)
         ]
         if not pages_with_data:
-            self.show_toast("Chưa có OCR data! Hãy chạy OCR trước.", "#e74c3c")
+            self.show_toast(tr("Chưa có OCR data! Hãy chạy OCR trước."), "#e74c3c")
             return
         
         total_pages = len(self.image_paths)
@@ -6106,7 +6076,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         ]
         
         if not pages_in_range:
-            self.show_toast(f"Không có trang có OCR data trong khoảng {start_page}-{end_page}!", "#e74c3c")
+            self.show_toast(tr("Không có trang có OCR data trong khoảng {0}-{1}!").format(start_page, end_page), "#e74c3c")
             return
         
         if not self._ensure_translator():
@@ -6118,9 +6088,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         
         total = len(pages_in_range)
         reply = QMessageBox.question(
-            self, "Dịch trang",
-            f"Dịch trang {start_page}-{end_page} ({total} trang, {source}→{target})?\n"
-            f"{self._translation_summary()}",
+            self, tr("Dịch trang"),
+            tr("Dịch trang {0}-{1} ({2} trang, {3}→{4})?\n{5}").format(start_page, end_page, total, source, target, self._translation_summary()),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
@@ -6130,7 +6099,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         total_blocks = sum(len(blocks) for _, blocks in pages_in_range)
         self.show_toast(
-            f"Đang dịch {total_blocks} blocks từ {total} trang ({source}→{target})...", "#3498db"
+            tr("Đang dịch {0} blocks từ {1} trang ({2}→{3})...").format(total_blocks, total, source, target), "#3498db"
         )
         QApplication.processEvents()
 
@@ -6145,7 +6114,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             )
             self._show_progress_popup(
                 "AI Translate",
-                f"Đang dịch {total_blocks} blocks từ trang {start_page}-{end_page}...",
+                tr("Đang dịch {0} blocks từ trang {1}-{2}...").format(total_blocks, start_page, end_page),
                 maximum=max(1, len(planned_batches)),
             )
 
@@ -6156,7 +6125,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 current_req = done if done >= total_req else done + 1
                 self._update_progress_popup(
                     done,
-                    f"Đang dịch request {current_req}/{total_req} | {sample_pages}",
+                    tr("Đang dịch request {0}/{1} | {2}").format(current_req, total_req, sample_pages),
                     total_req,
                 )
 
@@ -6173,8 +6142,8 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         except QuotaExceededError as e:
             failed.append(("all", str(e)))
             QMessageBox.warning(
-                self, "Hết Quota",
-                f"{e}\n\nGợi ý: Chuyển sang 'OpenAI Compatible' hoặc chờ quota reset."
+                self, tr("Hết Quota"),
+                tr("{0}\n\nGợi ý: Chuyển sang 'OpenAI Compatible' hoặc chờ quota reset.").format(e)
             )
         except Exception as e:
             failed.append(("all", str(e)))
@@ -6188,14 +6157,14 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         
         if failed:
             msg = "\n".join(f"{e}" for _, e in failed)
-            QMessageBox.warning(self, "Dịch gặp lỗi", msg)
+            QMessageBox.warning(self, tr("Dịch gặp lỗi"), msg)
         elif failed_items > 0:
             self.show_toast(
-                f"Dịch xong một phần: {total_blocks - failed_items}/{total_blocks} blocks thành công",
+                tr("Dịch xong một phần: {0}/{1} blocks thành công").format(total_blocks - failed_items, total_blocks),
                 "#f39c12",
             )
         else:
-            self.show_toast(f"Đã dịch xong {total_blocks} blocks / {total} trang!", "#2ecc71")
+            self.show_toast(tr("Đã dịch xong {0} blocks / {1} trang!").format(total_blocks, total), "#2ecc71")
         self._close_progress_popup()
 
     def _translation_prompt(self):
@@ -6203,7 +6172,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         path = str(self.settings.value(translation_prompt.CONTEXT_FILE_KEY, "", type=str) or "")
         context = translation_prompt.read_context_file(path)[0] if path else ""
         if path and not context:
-            self.show_toast("Không đọc được file ngữ cảnh dịch, dịch không kèm ngữ cảnh", "#e67e22")
+            self.show_toast(tr("Không đọc được file ngữ cảnh dịch, dịch không kèm ngữ cảnh"), "#e67e22")
         return translation_prompt.compose_prompt(
             STYLE_PRESETS.get(self.style_combo.currentText(), ""),
             self.settings.value(translation_prompt.CUSTOM_PROMPT_KEY, "", type=str),
@@ -6212,12 +6181,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
     def _translation_summary(self):
         """One line for the confirmation dialogs: which translation style, own prompt and context file apply."""
-        parts = [f"Style dịch: {self.style_combo.currentText()}"]
+        parts = [tr("Style dịch: {0}").format(self.style_combo.currentText())]
         if str(self.settings.value(translation_prompt.CUSTOM_PROMPT_KEY, "", type=str) or "").strip():
-            parts.append("có prompt riêng")
+            parts.append(tr("có prompt riêng"))
         path = str(self.settings.value(translation_prompt.CONTEXT_FILE_KEY, "", type=str) or "")
         if path:
-            parts.append(f"ngữ cảnh: {os.path.basename(path)}")
+            parts.append(tr("ngữ cảnh: {0}").format(os.path.basename(path)))
         return ", ".join(parts)
 
     def open_edit_dialog(self, block):
@@ -6333,7 +6302,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         """Cut the single selected text box into two that keep sharing its mask."""
         selected = [block for block in self.ocr_blocks if block.selected]
         if len(selected) != 1:
-            self.show_toast("Hãy chọn đúng 1 textbox để tách.", "#e67e22")
+            self.show_toast(tr("Hãy chọn đúng 1 textbox để tách."), "#e67e22")
             return
         block = selected[0]
         dialog = SplitTextBoxDialog(block, self, read_right_to_left=self.read_right_to_left)
@@ -6347,7 +6316,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 block, values["orientation"], values["first_side"], values["ratio"], values["slots"],
             )
         except ValueError as exc:
-            QMessageBox.warning(self, "Tách textbox", str(exc))
+            QMessageBox.warning(self, tr("Tách textbox"), str(exc))
             return
         self.ocr_blocks.insert(self.ocr_blocks.index(block) + 1, new_block)
         block.selected = False
@@ -6357,7 +6326,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.image_ocr_data[self.image_path] = self.ocr_blocks
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.update_display()
-        self.show_toast(f"Đã tách {block.textbox_id} thành {block.textbox_id} và {new_block.textbox_id}", "#2ecc71")
+        self.show_toast(tr("Đã tách {0} thành {1} và {2}").format(block.textbox_id, block.textbox_id, new_block.textbox_id), "#2ecc71")
 
     def group_selected(self):
         selected = [block for block in self.ocr_blocks if block.selected]
@@ -6418,12 +6387,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if scope == "selected":
             selected = [block for block in self.ocr_blocks if block.selected]
             if not selected:
-                self.show_toast("Hãy chọn ít nhất một textbox trước.", "#e67e22")
+                self.show_toast(tr("Hãy chọn ít nhất một textbox trước."), "#e67e22")
                 return
             page_items = [(self.image_path, self.ocr_blocks, selected)]
         elif scope == "current":
             if not self.image_path:
-                self.show_toast("Chưa có trang hiện tại.", "#e67e22")
+                self.show_toast(tr("Chưa có trang hiện tại."), "#e67e22")
                 return
             page_items = [(self.image_path, self.ocr_blocks, self.ocr_blocks)]
         else:
@@ -6438,7 +6407,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         total = sum(len(candidates) for _, _, candidates in page_items)
         completed = 0
-        self.statusBar.showMessage("Đang fit textbox và cỡ chữ...", 30000)
+        self.statusBar.showMessage(tr("Đang fit textbox và cỡ chữ..."), 30000)
         QApplication.processEvents()
         for path, blocks, candidates in page_items:
             fitted = []
@@ -6446,7 +6415,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             seed_rects = {id(b): QRectF(b.rect) for b in blocks}
             for block in candidates:
                 completed += 1
-                self.statusBar.showMessage(f"Đang fit textbox... {completed}/{total}", 30000)
+                self.statusBar.showMessage(tr("Đang fit textbox... {0}/{1}").format(completed, total), 30000)
                 if completed == 1 or completed % 20 == 0:
                     QApplication.processEvents()
                 plan = self._plan_mask_fit(block, blocks, seed_rects)
@@ -6460,7 +6429,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         if not planned_pages:
             self.statusBar.clearMessage()
-            self.show_toast("Không tìm thấy mask polygon/rect phù hợp để fit textbox.", "#e67e22")
+            self.show_toast(tr("Không tìm thấy mask polygon/rect phù hợp để fit textbox."), "#e67e22")
             return
 
         if scope == "all":
@@ -6483,9 +6452,9 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.update_display()
-        scope_label = {"selected": "các textbox đang chọn", "current": "trang hiện tại", "all": "tất cả trang"}[scope]
+        scope_label = {"selected": tr("các textbox đang chọn"), "current": tr("trang hiện tại"), "all": tr("tất cả trang")}[scope]
         self.statusBar.clearMessage()
-        self.show_toast(f"Đã fit {changed} textbox theo vùng mask ({scope_label}).", "#2ecc71")
+        self.show_toast(tr("Đã fit {0} textbox theo vùng mask ({1}).").format(changed, scope_label), "#2ecc71")
 
     def _plan_mask_fit(self, block, blocks, seed_rects, slots=(0, 1, 2)):
         """(rect, {slot: font size}, {slot: html}) that fit the block inside its mask, or None without a usable mask."""
@@ -6629,7 +6598,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         reply = QMessageBox.question(
             self,
             title,
-            "Áp dụng cho tất cả trang?\n(No = chỉ trang hiện tại)",
+            tr("Áp dụng cho tất cả trang?\n(No = chỉ trang hiện tại)"),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No | QMessageBox.StandardButton.Cancel,
         )
         if reply == QMessageBox.StandardButton.Cancel:
@@ -6736,16 +6705,16 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return
         opts = self._fr_options()
         if not opts or not opts.get("keyword"):
-            self.find_replace_dialog.set_status("Nhập từ/cụm từ cần tìm", "#e67e22")
+            self.find_replace_dialog.set_status(tr("Nhập từ/cụm từ cần tìm"), "#e67e22")
             return
         try:
             self._fr_refresh_matches_if_needed(opts)
         except re.error as e:
-            self.find_replace_dialog.set_status(f"Regex không hợp lệ: {e}", "#e74c3c")
+            self.find_replace_dialog.set_status(tr("Regex không hợp lệ: {0}").format(e), "#e74c3c")
             return
 
         if not self._fr_matches:
-            self.find_replace_dialog.set_status(f"Không tìm thấy '{opts['keyword']}'", "#e74c3c")
+            self.find_replace_dialog.set_status(tr("Không tìm thấy '{0}'").format(opts['keyword']), "#e74c3c")
             return
 
         if prev:
@@ -6753,7 +6722,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 if opts.get("wrap"):
                     self._fr_cursor = len(self._fr_matches) - 1
                 else:
-                    self.find_replace_dialog.set_status("Đã tới kết quả đầu tiên", "#e67e22")
+                    self.find_replace_dialog.set_status(tr("Đã tới kết quả đầu tiên"), "#e67e22")
                     return
             else:
                 self._fr_cursor -= 1
@@ -6762,7 +6731,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 if opts.get("wrap"):
                     self._fr_cursor = 0
                 else:
-                    self.find_replace_dialog.set_status("Đã tới kết quả cuối cùng", "#e67e22")
+                    self.find_replace_dialog.set_status(tr("Đã tới kết quả cuối cùng"), "#e67e22")
                     return
             else:
                 self._fr_cursor += 1
@@ -6770,7 +6739,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         match = self._fr_matches[self._fr_cursor]
         self._fr_focus_match(match)
         self.find_replace_dialog.set_status(
-            f"Kết quả {self._fr_cursor + 1}/{len(self._fr_matches)}",
+            tr("Kết quả {0}/{1}").format(self._fr_cursor + 1, len(self._fr_matches)),
             "#3498db",
         )
 
@@ -6779,17 +6748,17 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return
         opts = self._fr_options()
         if not opts or not opts.get("keyword"):
-            self.find_replace_dialog.set_status("Nhập từ/cụm từ cần tìm", "#e67e22")
+            self.find_replace_dialog.set_status(tr("Nhập từ/cụm từ cần tìm"), "#e67e22")
             return
         try:
             matches = self._fr_collect_matches(opts)
         except re.error as e:
-            self.find_replace_dialog.set_status(f"Regex không hợp lệ: {e}", "#e74c3c")
+            self.find_replace_dialog.set_status(tr("Regex không hợp lệ: {0}").format(e), "#e74c3c")
             return
         self._fr_matches = matches
         self._fr_cursor = -1
         self._fr_signature = self._fr_signature_from_options(opts)
-        self.find_replace_dialog.set_status(f"Tổng {len(matches)} kết quả", "#3498db")
+        self.find_replace_dialog.set_status(tr("Tổng {0} kết quả").format(len(matches)), "#3498db")
 
     def _fr_apply_replace_to_match(self, match, opts):
         path = match["path"]
@@ -6831,15 +6800,15 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return
         opts = self._fr_options()
         if not opts or not opts.get("keyword"):
-            self.find_replace_dialog.set_status("Nhập từ/cụm từ cần tìm", "#e67e22")
+            self.find_replace_dialog.set_status(tr("Nhập từ/cụm từ cần tìm"), "#e67e22")
             return
         try:
             self._fr_refresh_matches_if_needed(opts)
         except re.error as e:
-            self.find_replace_dialog.set_status(f"Regex không hợp lệ: {e}", "#e74c3c")
+            self.find_replace_dialog.set_status(tr("Regex không hợp lệ: {0}").format(e), "#e74c3c")
             return
         if not self._fr_matches:
-            self.find_replace_dialog.set_status("Không có kết quả để thay", "#e74c3c")
+            self.find_replace_dialog.set_status(tr("Không có kết quả để thay"), "#e74c3c")
             return
         if self._fr_cursor < 0:
             self._fr_cursor = 0
@@ -6849,11 +6818,11 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         if replaced:
             self.block_list_panel.update_blocks(self.ocr_blocks)
             self.update_display()
-            self.find_replace_dialog.set_status("Đã thay 1 mục", "#2ecc71")
+            self.find_replace_dialog.set_status(tr("Đã thay 1 mục"), "#2ecc71")
             # Content changed -> force recount for next navigation.
             self._fr_signature = None
         else:
-            self.find_replace_dialog.set_status("Không thể thay mục hiện tại", "#e67e22")
+            self.find_replace_dialog.set_status(tr("Không thể thay mục hiện tại"), "#e67e22")
 
     def _fr_replace_and_find_next(self):
         self._fr_replace_current()
@@ -6864,12 +6833,12 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             return
         opts = self._fr_options()
         if not opts or not opts.get("keyword"):
-            self.find_replace_dialog.set_status("Nhập từ/cụm từ cần tìm", "#e67e22")
+            self.find_replace_dialog.set_status(tr("Nhập từ/cụm từ cần tìm"), "#e67e22")
             return
         try:
             regex = self._fr_build_pattern(opts)
         except re.error as e:
-            self.find_replace_dialog.set_status(f"Regex không hợp lệ: {e}", "#e74c3c")
+            self.find_replace_dialog.set_status(tr("Regex không hợp lệ: {0}").format(e), "#e74c3c")
             return
         if regex is None:
             return
@@ -6900,7 +6869,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.update_display()
         self._fr_signature = None
-        self.find_replace_dialog.set_status(f"Đã thay tổng cộng {replaced_count} lần", "#2ecc71")
+        self.find_replace_dialog.set_status(tr("Đã thay tổng cộng {0} lần").format(replaced_count), "#2ecc71")
 
     def replace_font_across_pages(self):
         from PyQt6.QtGui import QFontDatabase
@@ -6912,7 +6881,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             if block.font_family
         })
         if not used_fonts:
-            QMessageBox.information(self, "Thay font", "Không có block nào để thay font.")
+            QMessageBox.information(self, "Thay font", tr("Không có block nào để thay font."))
             return
 
         all_fonts = sorted(QFontDatabase.families())
@@ -6937,7 +6906,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
 
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.update_display()
-        self.show_toast(f"Đã thay font cho {changed} block", "#2ecc71")
+        self.show_toast(tr("Đã thay font cho {0} block").format(changed), "#2ecc71")
 
     def _block_matches_style(self, block, preset):
         return (
@@ -6962,7 +6931,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
     def replace_style_across_pages(self):
         styles = self.settings.value("saved_styles", {}, type=dict)
         if len(styles) < 2:
-            QMessageBox.information(self, "Thay style", "Cần ít nhất 2 style đã lưu để thay thế.")
+            QMessageBox.information(self, "Thay style", tr("Cần ít nhất 2 style đã lưu để thay thế."))
             return
 
         style_names = sorted(styles.keys())
@@ -6991,7 +6960,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
         self.block_list_panel.update_blocks(self.ocr_blocks)
         self.ribbon.update_from_selection()
         self.update_display()
-        self.show_toast(f"Đã thay style cho {changed} block", "#2ecc71")
+        self.show_toast(tr("Đã thay style cho {0} block").format(changed), "#2ecc71")
 
     def _wheel_is_ours(self, modifiers):
         """Ctrl+wheel zooms; a plain wheel resizes the brush, but only while the brush tool is active in mask editing."""
@@ -7151,7 +7120,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             self.toggle_mask_edit_mode(not self.mask_edit_mode)
         elif key == Qt.Key.Key_X and not ctrl and self.mask_edit_mode:
             self.set_mask_erase(not self.mask_brush_erase)
-            mode = "TẨY" if self.mask_brush_erase else "VẼ"
+            mode = tr("TẨY") if self.mask_brush_erase else tr("VẼ")
             self.show_toast(f"Mask mode: {mode}", "#e67e22")
         elif key == Qt.Key.Key_Return and self.mask_edit_mode:
             self.toggle_mask_edit_mode(False)
@@ -7225,7 +7194,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
             result = self.ocr_manager.process_manual_region(
                 self.image_path,
                 rect,
-                self.lang_combo.currentText(),
+                untr(self.lang_combo.currentText()),
                 ocr_method=self.ocr_method,
                 polygon=normalized_polygon,
             )
@@ -7239,7 +7208,7 @@ class MangaEditorPro(BlockTextRenderer, QMainWindow):
                 self.update_display()
                 self.block_list_panel.update_blocks(self.ocr_blocks)
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi quét vùng thủ công", str(e))
+            QMessageBox.critical(self, tr("Lỗi quét vùng thủ công"), str(e))
 
     def _get_context_memory_path(self):
         """Get path for context memory file based on first image directory."""

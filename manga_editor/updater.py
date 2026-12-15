@@ -1,4 +1,5 @@
 """Finds a newer GitHub release and installs it over the portable Editor or the Reader exe (standard library only)."""
+from .i18n import tr
 import json
 import os
 import re
@@ -73,7 +74,7 @@ def is_trusted_url(url):
 
 def parse_release(data):
     if not isinstance(data, dict) or not data.get("tag_name"):
-        raise UpdateError("Phản hồi từ GitHub không hợp lệ.")
+        raise UpdateError(tr("Phản hồi từ GitHub không hợp lệ."))
     assets = [
         Asset(str(item.get("name", "")), str(item.get("browser_download_url", "")), int(item.get("size") or 0))
         for item in data.get("assets") or []
@@ -94,10 +95,10 @@ def fetch_latest_release(timeout=10, opener=urlopen):
             data = json.loads(response.read().decode("utf-8"))
     except HTTPError as error:
         if error.code == 404:
-            raise UpdateError("Chưa có bản phát hành nào trên GitHub.") from error
-        raise UpdateError(f"GitHub trả về lỗi {error.code}.") from error
+            raise UpdateError(tr("Chưa có bản phát hành nào trên GitHub.")) from error
+        raise UpdateError(tr("GitHub trả về lỗi {0}.").format(error.code)) from error
     except (URLError, OSError, ValueError) as error:
-        raise UpdateError("Không kết nối được tới GitHub. Hãy kiểm tra mạng.") from error
+        raise UpdateError(tr("Không kết nối được tới GitHub. Hãy kiểm tra mạng.")) from error
     return parse_release(data)
 
 
@@ -111,19 +112,19 @@ def find_asset(release, prefix, suffix=".zip"):
 def download_asset(asset, dest_dir, progress: Optional[Callable] = None, cancelled: Optional[Callable] = None, opener=urlopen):
     """Download to `dest_dir`; `progress(done, total)` and `cancelled()` are polled once per chunk."""
     if not is_trusted_url(asset.url):
-        raise UpdateError("Địa chỉ tải về không đáng tin cậy.")
+        raise UpdateError(tr("Địa chỉ tải về không đáng tin cậy."))
     target = os.path.join(dest_dir, os.path.basename(asset.name))
     partial = target + ".part"
     request = Request(asset.url, headers={"User-Agent": _USER_AGENT})
     try:
         with opener(request, timeout=30) as response, open(partial, "wb") as out:
             if not is_trusted_url(response.geturl()):
-                raise UpdateError("Địa chỉ tải về không đáng tin cậy.")
+                raise UpdateError(tr("Địa chỉ tải về không đáng tin cậy."))
             total = int(response.headers.get("Content-Length") or asset.size or 0)
             done = 0
             while True:
                 if cancelled and cancelled():
-                    raise UpdateCancelled("Đã hủy tải bản cập nhật.")
+                    raise UpdateCancelled(tr("Đã hủy tải bản cập nhật."))
                 chunk = response.read(64 * 1024)
                 if not chunk:
                     break
@@ -132,14 +133,14 @@ def download_asset(asset, dest_dir, progress: Optional[Callable] = None, cancell
                 if progress:
                     progress(done, total)
         if asset.size and os.path.getsize(partial) != asset.size:
-            raise UpdateError("File tải về bị thiếu dữ liệu. Hãy thử lại.")
+            raise UpdateError(tr("File tải về bị thiếu dữ liệu. Hãy thử lại."))
         os.replace(partial, target)
     except UpdateError:
         _silent_remove(partial)
         raise
     except (URLError, OSError) as error:
         _silent_remove(partial)
-        raise UpdateError("Tải bản cập nhật thất bại. Hãy kiểm tra mạng rồi thử lại.") from error
+        raise UpdateError(tr("Tải bản cập nhật thất bại. Hãy kiểm tra mạng rồi thử lại.")) from error
     return target
 
 
@@ -158,10 +159,10 @@ def extract_zip(zip_path, dest):
             for member in archive.infolist():
                 target = os.path.realpath(os.path.join(root, member.filename))
                 if os.path.commonpath([root, target]) != root:
-                    raise UpdateError("Gói cập nhật chứa đường dẫn không hợp lệ.")
+                    raise UpdateError(tr("Gói cập nhật chứa đường dẫn không hợp lệ."))
             archive.extractall(root)
     except zipfile.BadZipFile as error:
-        raise UpdateError("Gói cập nhật bị hỏng.") from error
+        raise UpdateError(tr("Gói cập nhật bị hỏng.")) from error
 
 
 # ── Portable Editor: app/ is replaced, the launcher exe stays (it is running) ─────────────────
@@ -184,7 +185,7 @@ def _find_staged_root(staged):
     for base in candidates:
         if os.path.isfile(os.path.join(base, "app", "run.py")):
             return base
-    raise UpdateError("Gói cập nhật không đúng định dạng Editor.")
+    raise UpdateError(tr("Gói cập nhật không đúng định dạng Editor."))
 
 
 def install_editor_update(zip_path, app_dir=None):
@@ -210,7 +211,7 @@ def install_editor_update(zip_path, app_dir=None):
             if os.path.isfile(version_file):
                 shutil.copy2(version_file, os.path.join(app_dir, "VERSION"))
         except OSError as error:
-            raise UpdateError(f"Không ghi được bản cập nhật vào {app_dir}: {error}") from error
+            raise UpdateError(tr("Không ghi được bản cập nhật vào {0}: {1}").format(app_dir, error)) from error
 
 
 def _py_files(folder):
@@ -240,14 +241,14 @@ def install_reader_update(zip_path, exe_path=None):
         with zipfile.ZipFile(zip_path) as archive:
             member = next((m for m in archive.infolist() if os.path.basename(m.filename).lower() == "mangareader.exe"), None)
             if member is None:
-                raise UpdateError("Gói cập nhật không có MangaReader.exe.")
+                raise UpdateError(tr("Gói cập nhật không có MangaReader.exe."))
             with archive.open(member) as source, open(new_path, "wb") as out:
                 shutil.copyfileobj(source, out)
     except zipfile.BadZipFile as error:
-        raise UpdateError("Gói cập nhật bị hỏng.") from error
+        raise UpdateError(tr("Gói cập nhật bị hỏng.")) from error
     except OSError as error:
         _silent_remove(new_path)
-        raise UpdateError(f"Không ghi được vào thư mục của ứng dụng: {error}") from error
+        raise UpdateError(tr("Không ghi được vào thư mục của ứng dụng: {0}").format(error)) from error
     except UpdateError:
         _silent_remove(new_path)
         raise
@@ -255,7 +256,7 @@ def install_reader_update(zip_path, exe_path=None):
         header = file.read(2)
     if header != b"MZ":
         _silent_remove(new_path)
-        raise UpdateError("MangaReader.exe trong gói cập nhật không hợp lệ.")
+        raise UpdateError(tr("MangaReader.exe trong gói cập nhật không hợp lệ."))
     _silent_remove(old_path)
     try:
         os.replace(exe_path, old_path)
@@ -266,7 +267,7 @@ def install_reader_update(zip_path, exe_path=None):
             raise
     except OSError as error:
         _silent_remove(new_path)
-        raise UpdateError(f"Không thay được MangaReader.exe: {error}") from error
+        raise UpdateError(tr("Không thay được MangaReader.exe: {0}").format(error)) from error
 
 
 # ── Restart ───────────────────────────────────────────────────────────────────────────────────

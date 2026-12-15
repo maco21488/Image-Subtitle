@@ -1,3 +1,4 @@
+from .i18n import tr
 from PyQt6.QtWidgets import (
     QApplication,
     QWidget,
@@ -54,7 +55,7 @@ class MultiLineTextDelegate(QStyledItemDelegate):
         editor.setAcceptRichText(False)
         editor.setTabChangesFocus(True)
         editor.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        editor.setPlaceholderText("Shift+Enter để xuống dòng, Enter để hoàn tất")
+        editor.setPlaceholderText(tr("Shift+Enter để xuống dòng, Enter để hoàn tất"))
         editor.commitRequested.connect(lambda: self.commitData.emit(editor))
         editor.commitRequested.connect(lambda: self.closeEditor.emit(editor, QStyledItemDelegate.EndEditHint.SubmitModelCache))
         key = (index.row(), index.column())
@@ -101,7 +102,7 @@ class BlockListTree(QTreeWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setColumnCount(3)
-        self.setHeaderLabels(["STT", "Gốc", "Dịch"])
+        self.setHeaderLabels(["STT", tr("Gốc"), tr("Dịch")])
         self.setRootIsDecorated(False)
         # Highlight only selected cells to avoid washing out the whole row.
         self.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectItems)
@@ -220,25 +221,25 @@ class BlockListPanel(QWidget):
         layout.setContentsMargins(5, 5, 5, 5)
         layout.setSpacing(5)
 
-        title = QLabel("Danh sách textbox")
+        title = QLabel(tr("Danh sách textbox"))
         title.setStyleSheet("font-weight: bold; font-size: 14px;")
         layout.addWidget(title)
 
-        self.panel_info = QLabel("Danh sách gốc và dịch, sửa trực tiếp vào cột Dịch")
+        self.panel_info = QLabel(tr("Danh sách gốc và dịch, sửa trực tiếp vào cột Dịch"))
         self.panel_info.setStyleSheet("color: #9b9b9b; font-size: 11px;")
         layout.addWidget(self.panel_info)
 
-        translation_box = QGroupBox("Bản dịch đang chỉnh")
+        translation_box = QGroupBox(tr("Bản dịch đang chỉnh"))
         translation_layout = QHBoxLayout(translation_box)
         translation_layout.setContentsMargins(8, 4, 8, 4)
         translation_layout.setSpacing(12)
-        translation_layout.addWidget(QLabel("Chọn dịch:"))
+        translation_layout.addWidget(QLabel(tr("Chọn dịch:")))
         self.translation_group = QButtonGroup(self)
-        self.trans_radio1 = QRadioButton("Dịch 1")
-        self.trans_radio2 = QRadioButton("Dịch 2")
+        self.trans_radio1 = QRadioButton(tr("Dịch 1"))
+        self.trans_radio2 = QRadioButton(tr("Dịch 2"))
         self.trans_radio1.setChecked(True)
-        self.trans_radio1.setToolTip("Chọn để chỉnh nội dung Dịch 1")
-        self.trans_radio2.setToolTip("Chọn để chỉnh nội dung Dịch 2")
+        self.trans_radio1.setToolTip(tr("Chọn để chỉnh nội dung Dịch 1"))
+        self.trans_radio2.setToolTip(tr("Chọn để chỉnh nội dung Dịch 2"))
         self.translation_group.addButton(self.trans_radio1, 0)
         self.translation_group.addButton(self.trans_radio2, 1)
         self.translation_group.buttonClicked.connect(self.on_translation_changed)
@@ -251,13 +252,13 @@ class BlockListPanel(QWidget):
         copy_layout = QHBoxLayout(copy_box)
         copy_layout.setContentsMargins(8, 4, 8, 4)
         copy_layout.setSpacing(12)
-        copy_layout.addWidget(QLabel("Cột thao tác:"))
+        copy_layout.addWidget(QLabel(tr("Cột thao tác:")))
         self.copy_group = QButtonGroup(self)
-        self.copy_radio0 = QRadioButton("Gốc")
-        self.copy_radio1 = QRadioButton("Dịch (đang chỉnh)")
+        self.copy_radio0 = QRadioButton(tr("Gốc"))
+        self.copy_radio1 = QRadioButton(tr("Dịch (đang chỉnh)"))
         self.copy_radio1.setChecked(True)
-        self.copy_radio0.setToolTip("Copy nội dung gốc")
-        self.copy_radio1.setToolTip("Copy nội dung của cột dịch đang chỉnh (Dịch 1 hoặc Dịch 2)")
+        self.copy_radio0.setToolTip(tr("Copy nội dung gốc"))
+        self.copy_radio1.setToolTip(tr("Copy nội dung của cột dịch đang chỉnh (Dịch 1 hoặc Dịch 2)"))
         self.copy_group.addButton(self.copy_radio0, 0)
         self.copy_group.addButton(self.copy_radio1, 1)
         copy_layout.addWidget(self.copy_radio0)
@@ -277,10 +278,10 @@ class BlockListPanel(QWidget):
         controls = QHBoxLayout()
         self.up_btn = QPushButton("↑")
         self.down_btn = QPushButton("↓")
-        self.copy_btn = QPushButton("Copy tất cả")
-        self.paste_btn = QPushButton("Dán vào dịch")
-        self.copy_btn.setToolTip("Copy toàn bộ cột đang chọn vào clipboard")
-        self.paste_btn.setToolTip("Dán clipboard thành từng dòng vào cột dịch đang chọn")
+        self.copy_btn = QPushButton(tr("Copy tất cả"))
+        self.paste_btn = QPushButton(tr("Dán vào dịch"))
+        self.copy_btn.setToolTip(tr("Copy toàn bộ cột đang chọn vào clipboard"))
+        self.paste_btn.setToolTip(tr("Dán clipboard thành từng dòng vào cột dịch đang chọn"))
         self.up_btn.clicked.connect(lambda: self.tree._move_current_row(-1))
         self.down_btn.clicked.connect(lambda: self.tree._move_current_row(1))
         self.copy_btn.clicked.connect(self.copy_all_texts)
@@ -301,8 +302,8 @@ class BlockListPanel(QWidget):
         self._refreshing = True
         self.tree.blockSignals(True)
         self.tree.clear()
-        translation_label = "Dịch 1" if self.translation_index == 0 else "Dịch 2"
-        self.tree.setHeaderLabels(["STT", "Gốc", translation_label])
+        translation_label = tr("Dịch 1") if self.translation_index == 0 else tr("Dịch 2")
+        self.tree.setHeaderLabels(["STT", tr("Gốc"), translation_label])
         selected_idx = -1
         for index, block in enumerate(blocks):
             original = block.text if block.text else ""

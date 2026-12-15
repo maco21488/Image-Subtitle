@@ -1,3 +1,7 @@
+from manga_editor import i18n
+from manga_editor.i18n import tr, untr
+
+i18n.init_from_settings("MyMangaTool", "MangaReader")  # before the UI modules: their class-level texts are translated on import
 import copy
 import json
 import math
@@ -701,7 +705,7 @@ class MangaPage(BlockTextRenderer, QWidget):
             if text_value:
                 QGuiApplication.clipboard().setText(text_value)
                 QToolTip.showText(
-                    self.mapToGlobal(event.position().toPoint()), "Đã copy văn bản!"
+                    self.mapToGlobal(event.position().toPoint()), tr("Đã copy văn bản!")
                 )
         else:
             self.selected_set = set()
@@ -1018,7 +1022,7 @@ class ArchiveLoader(QThread):
             with ArchiveStream(self.path, self.output_dir) as stream:
                 total = stream.prepare()
                 if total == 0:
-                    raise ValueError("Không tìm thấy ảnh nào trong file nén.")
+                    raise ValueError(tr("Không tìm thấy ảnh nào trong file nén."))
                 self.prepared.emit(self.token, total, str(stream.output_dir), stream.sources)
                 for index in range(total):
                     if self._cancelled:
@@ -1030,12 +1034,12 @@ class ArchiveLoader(QThread):
 
 
 class MangaWebtoonViewer(QMainWindow):
-    DISPLAY_LABELS = ["Ảnh gốc", "Ngôn ngữ 1", "Ngôn ngữ 2", "Ngôn ngữ 3"]
+    DISPLAY_LABELS = [tr("Ảnh gốc"), tr("Ngôn ngữ 1"), tr("Ngôn ngữ 2"), tr("Ngôn ngữ 3")]
     DISPLAY_TOOLTIPS = [
-        "Ẩn toàn bộ mask và text box, chỉ xem ảnh gốc",
-        "Hiển thị text gốc cùng mask",
-        "Hiển thị Dịch 1 cùng mask",
-        "Hiển thị Dịch 2 cùng mask",
+        tr("Ẩn toàn bộ mask và text box, chỉ xem ảnh gốc"),
+        tr("Hiển thị text gốc cùng mask"),
+        tr("Hiển thị Dịch 1 cùng mask"),
+        tr("Hiển thị Dịch 2 cùng mask"),
     ]
 
     def shift_page_data_forward(self):
@@ -1052,19 +1056,9 @@ class MangaWebtoonViewer(QMainWindow):
 
     def show_shortcuts(self):
         msg = (
-            "Chế độ Webtoon: mũi tên lên/xuống cuộn trang.\n"
-            "Chế độ Manga: mũi tên trái/phải lật trang theo hướng đọc "
-            "(Manga 2 trang lật cả cặp).\n"
-            "PageUp/PageDown: về trang trước / sang trang sau (mọi chế độ)\n"
-            "Ctrl+G: đi tới trang bất kỳ\n\n"
-            "Phím tắt dịch chuyển trang:\n"
-            "Ctrl+Shift+PageUp: Đẩy từ trang hiện tại lùi về\n"
-            "Ctrl+Shift+PageDown: Đẩy từ trang hiện tại tiến lên\n"
-            "Ctrl+PageUp: Đẩy tất cả về trước\n"
-            "Ctrl+PageDown: Đẩy tất cả về sau\n"
-            "Ctrl+S: Lưu project (.mgt)\n"
+            tr("Chế độ Webtoon: mũi tên lên/xuống cuộn trang.\nChế độ Manga: mũi tên trái/phải lật trang theo hướng đọc (Manga 2 trang lật cả cặp).\nPageUp/PageDown: về trang trước / sang trang sau (mọi chế độ)\nCtrl+G: đi tới trang bất kỳ\n\nPhím tắt dịch chuyển trang:\nCtrl+Shift+PageUp: Đẩy từ trang hiện tại lùi về\nCtrl+Shift+PageDown: Đẩy từ trang hiện tại tiến lên\nCtrl+PageUp: Đẩy tất cả về trước\nCtrl+PageDown: Đẩy tất cả về sau\nCtrl+S: Lưu project (.mgt)\n")
         )
-        QMessageBox.information(self, "Phím tắt", msg)
+        QMessageBox.information(self, tr("Phím tắt"), msg)
 
     # ── reading modes & page navigation ────────────────────────────────────────────────
 
@@ -1287,8 +1281,8 @@ class MangaWebtoonViewer(QMainWindow):
         self.btn_direction.setIcon(icon_for("read_rtl" if self.reading_rtl else "read_ltr", 18))
         set_tip(
             self.btn_direction,
-            "Hướng đọc: Phải → Trái" if self.reading_rtl else "Hướng đọc: Trái → Phải",
-            desc="Bấm để đổi hướng đọc của chế độ Manga",
+            tr("Hướng đọc: Phải → Trái") if self.reading_rtl else tr("Hướng đọc: Trái → Phải"),
+            desc=tr("Bấm để đổi hướng đọc của chế độ Manga"),
         )
         self.btn_thumbs.blockSignals(True)
         self.btn_thumbs.setChecked(not self.thumb_list.isHidden())
@@ -1484,11 +1478,11 @@ class MangaWebtoonViewer(QMainWindow):
             setattr(self, name, getattr(self.ribbon, name))
         root.addWidget(self.ribbon)
 
-        self.active_page_label = QLabel("Trang active: chưa chọn")
+        self.active_page_label = QLabel(tr("Trang active: chưa chọn"))
         self.zoom_status_label = QLabel(f"Zoom: {self.zoom_factor * 100:.0f}%")
         self.statusBar().addPermanentWidget(self.active_page_label)
         self.statusBar().addPermanentWidget(self.zoom_status_label)
-        self.statusBar().showMessage("Ctrl+Cuộn = Zoom  |  Double-click khối = sửa (Edit mode)")
+        self.statusBar().showMessage(tr("Ctrl+Cuộn = Zoom  |  Double-click khối = sửa (Edit mode)"))
 
         # ── scroll area ───────────────────────────────────────────────────────
         self.thumb_list = QListWidget()
@@ -1550,7 +1544,7 @@ class MangaWebtoonViewer(QMainWindow):
 
     def undo(self):
         if not self._undo_stack:
-            self.statusBar().showMessage("Không có gì để hoàn tác", 2000)
+            self.statusBar().showMessage(tr("Không có gì để hoàn tác"), 2000)
             return
         entry = self._undo_stack.pop()
         self._undo_key = None
@@ -1570,7 +1564,7 @@ class MangaWebtoonViewer(QMainWindow):
             self.edit_panel.bind(targets, self.get_text_slot())  # the old blocks are gone, so rebind
         else:
             self.edit_panel.close_pane()
-        self.statusBar().showMessage("Đã hoàn tác", 2000)
+        self.statusBar().showMessage(tr("Đã hoàn tác"), 2000)
 
     def _reset_edit_state(self):
         self._undo_stack = []
@@ -1606,7 +1600,7 @@ class MangaWebtoonViewer(QMainWindow):
             page.select_all()
             total += len(page.blocks)
         self.on_selection_changed()
-        self.statusBar().showMessage(f"Đã chọn {total} textbox", 2000)
+        self.statusBar().showMessage(tr("Đã chọn {0} textbox").format(total), 2000)
 
     def selected_targets(self):
         return [
@@ -1647,7 +1641,7 @@ class MangaWebtoonViewer(QMainWindow):
         count = sum(page.delete_selected(target) for page in pages)
         self.mark_dirty()
         label = {"text": "textbox", "mask": "mask"}.get(target, "textbox và mask")
-        self.statusBar().showMessage(f"Đã xoá {label} của {count} khối", 2500)
+        self.statusBar().showMessage(tr("Đã xoá {0} của {1} khối").format(label, count), 2500)
 
     def _auto_pick_active_page(self):
         if not self.pages:
@@ -1682,8 +1676,8 @@ class MangaWebtoonViewer(QMainWindow):
                 f"Trang {idx}/{len(self.pages)}: "
                 f"{os.path.basename(self.active_page.img_path)}"
             )
-        self.active_page_label.setText(f"Trang active: {active_name or 'chưa chọn'}")
-        self.btn_save.setToolTip("Lưu project (Ctrl+S) — có thay đổi chưa lưu" if self.is_dirty else "Lưu project (Ctrl+S)")
+        self.active_page_label.setText(f"Trang active: {active_name or tr("chưa chọn")}")
+        self.btn_save.setToolTip(tr("Lưu project (Ctrl+S) — có thay đổi chưa lưu") if self.is_dirty else tr("Lưu project (Ctrl+S)"))
         self.setWindowTitle(self.WINDOW_TITLE + (" *" if self.is_dirty else ""))
         # Pages still arriving from an archive: whole-project operations wait until they are all there.
         has_all_pages = has_pages and not self._archive_loading
@@ -1770,13 +1764,13 @@ class MangaWebtoonViewer(QMainWindow):
         if self.view_mode == "webtoon" and target[1] > 0:
             page = self.pages[index]
             self.scroll.verticalScrollBar().setValue(page.y() + int(target[1] * page.height()))
-        self.statusBar().showMessage(f"Tiếp tục từ trang {index + 1}/{len(self.pages)}", 3000)
+        self.statusBar().showMessage(tr("Tiếp tục từ trang {0}/{1}").format(index + 1, len(self.pages)), 3000)
 
     def resume_last_reading(self):
         """Reopen the comic read most recently, at the position it was left."""
         last = self._positions.last()
         if last is None or not os.path.exists(last["path"]):
-            self.statusBar().showMessage("Chưa có truyện nào để đọc tiếp", 3000)
+            self.statusBar().showMessage(tr("Chưa có truyện nào để đọc tiếp"), 3000)
             return
         self.open_recent(last)
 
@@ -1793,7 +1787,7 @@ class MangaWebtoonViewer(QMainWindow):
         menu.clear()
         entries = [entry for entry in self._positions.recent() if os.path.exists(entry["path"])][:limit]
         if not entries:
-            menu.addAction("(Chưa có truyện nào)").setEnabled(False)
+            menu.addAction(tr("(Chưa có truyện nào)")).setEnabled(False)
             return
         for entry in entries:
             name = os.path.basename(os.path.normpath(entry["path"])) or entry["path"]
@@ -1990,7 +1984,7 @@ class MangaWebtoonViewer(QMainWindow):
                 page.set_blocks_direct(blocks_by_path.get(page.img_path, []))
             return
         if not is_combined_project(combined_json_path):
-            raise ValueError("File JSON không phải project tổng hợp hợp lệ")
+            raise ValueError(tr("File JSON không phải project tổng hợp hợp lệ"))
         result = load_combined_project(combined_json_path, image_paths)
         for page in self.pages:
             page.set_clean_source(None, None)
@@ -1998,7 +1992,7 @@ class MangaWebtoonViewer(QMainWindow):
             page.invalidate_cache()
 
     def _open_directory_core(self, directory: str, combined_json_path=None):
-        with busy_dialog(self, "Đang mở", f"Đang nạp trang từ {os.path.basename(directory) or directory}..."):
+        with busy_dialog(self, tr("Đang mở"), tr("Đang nạp trang từ {0}...").format(os.path.basename(directory) or directory)):
             self._open_directory_pages(directory, combined_json_path)
 
     def _open_directory_pages(self, directory: str, combined_json_path=None):
@@ -2011,7 +2005,7 @@ class MangaWebtoonViewer(QMainWindow):
         )
         if not files:
             QMessageBox.information(
-                self, "Mở thư mục", "Không tìm thấy ảnh nào trong thư mục đã chọn."
+                self, tr("Mở thư mục"), tr("Không tìm thấy ảnh nào trong thư mục đã chọn.")
             )
             return
 
@@ -2030,15 +2024,14 @@ class MangaWebtoonViewer(QMainWindow):
                 return
             self.current_combined_json_path = combined_json_path
             self.statusBar().showMessage(
-                f"Đã mở {len(self.pages)} trang từ JSON: "
-                f"{os.path.basename(combined_json_path)}",
+                tr("Đã mở {0} trang từ JSON: {1}").format(len(self.pages), os.path.basename(combined_json_path)),
                 3000,
             )
         else:
             self.current_combined_json_path = os.path.splitext(
                 self._default_combined_json_path(directory)
             )[0] + MGT_EXTENSION
-            self.statusBar().showMessage(f"Đã mở {len(self.pages)} trang", 2500)
+            self.statusBar().showMessage(tr("Đã mở {0} trang").format(len(self.pages)), 2500)
 
         self.update_all_pages()
         self.update_ui_state()
@@ -2047,7 +2040,7 @@ class MangaWebtoonViewer(QMainWindow):
             QTimer.singleShot(0, self._apply_resume)
 
     def open_directory(self):
-        dir_path = QFileDialog.getExistingDirectory(self, "Chọn thư mục Manga")
+        dir_path = QFileDialog.getExistingDirectory(self, tr("Chọn thư mục Manga"))
         if not dir_path:
             return
         combined_json_path = self._find_preferred_combined_json(dir_path)
@@ -2056,7 +2049,7 @@ class MangaWebtoonViewer(QMainWindow):
     def open_archive(self):
         patterns = " ".join(f"*{ext}" for ext in sorted(ARCHIVE_EXTENSIONS))
         path, _ = QFileDialog.getOpenFileName(
-            self, "Chọn truyện nén", "", f"Truyện nén ({patterns})"
+            self, tr("Chọn truyện nén"), "", tr("Truyện nén ({0})").format(patterns)
         )
         if path:
             self.open_archive_path(path)
@@ -2075,7 +2068,7 @@ class MangaWebtoonViewer(QMainWindow):
         loader.page_ready.connect(self._on_archive_page_ready)
         loader.failed.connect(self._on_archive_failed)
         self._archive_loader = loader
-        self.statusBar().showMessage(f"Đang mở {self._archive_name}...")
+        self.statusBar().showMessage(tr("Đang mở {0}...").format(self._archive_name))
         self.update_ui_state()
         loader.start(QThread.Priority.LowPriority)
 
@@ -2099,9 +2092,9 @@ class MangaWebtoonViewer(QMainWindow):
         if index + 1 >= self._archive_total:
             self._archive_loading = False
             self._load_archive_project()
-            self.statusBar().showMessage(f"Đã mở {len(self.pages)} trang từ {self._archive_name}", 3000)
+            self.statusBar().showMessage(tr("Đã mở {0} trang từ {1}").format(len(self.pages), self._archive_name), 3000)
         else:
-            self.statusBar().showMessage(f"Đang giải nén {index + 1}/{self._archive_total} - {self._archive_name}")
+            self.statusBar().showMessage(tr("Đang giải nén {0}/{1} - {2}").format(index + 1, self._archive_total, self._archive_name))
         self.update_ui_state()
 
     def _load_archive_project(self):
@@ -2112,7 +2105,7 @@ class MangaWebtoonViewer(QMainWindow):
         try:
             self._load_combined_pages_into_current_view(path)
         except Exception as exc:
-            self.statusBar().showMessage(f"Không nạp được {os.path.basename(path)}: {exc}", 5000)
+            self.statusBar().showMessage(tr("Không nạp được {0}: {1}").format(os.path.basename(path), exc), 5000)
             return
         self.update_all_pages()
 
@@ -2124,7 +2117,7 @@ class MangaWebtoonViewer(QMainWindow):
         if not self.pages:
             self._release_archive_tempdir()
         self.update_ui_state()
-        QMessageBox.critical(self, "Mở file nén", message)
+        QMessageBox.critical(self, tr("Mở file nén"), message)
 
     def wait_for_archive_load(self, timeout_ms: int = 20000):
         """Block (while pumping events) until the background extraction has delivered every page."""
@@ -2148,7 +2141,7 @@ class MangaWebtoonViewer(QMainWindow):
 
     def load_combined_json(self):
         json_path, _ = QFileDialog.getOpenFileName(
-            self, "Chọn file JSON/MGT để nạp Text", "",
+            self, tr("Chọn file JSON/MGT để nạp Text"), "",
             "Project (*.json *.mgt);;JSON (*.json);;MangaText + inpaint (*.mgt)",
         )
         if not json_path:
@@ -2163,7 +2156,7 @@ class MangaWebtoonViewer(QMainWindow):
                 self.is_dirty = False
                 self.update_all_pages()
                 self.update_ui_state()
-                self.statusBar().showMessage(f"Đã cập nhật dữ liệu text từ: {os.path.basename(json_path)}", 3000)
+                self.statusBar().showMessage(tr("Đã cập nhật dữ liệu text từ: {0}").format(os.path.basename(json_path)), 3000)
                 return
 
             # No pages open: try to open pages described by the JSON file.
@@ -2194,7 +2187,7 @@ class MangaWebtoonViewer(QMainWindow):
                     "blocks": data,
                 }]
             else:
-                raise ValueError("Định dạng JSON không được nhận diện")
+                raise ValueError(tr("Định dạng JSON không được nhận diện"))
 
             json_dir = os.path.dirname(json_path)
             created = 0
@@ -2222,16 +2215,16 @@ class MangaWebtoonViewer(QMainWindow):
                 created += 1
 
             if created == 0:
-                raise ValueError("Không tìm thấy ảnh tương ứng trong thư mục JSON")
+                raise ValueError(tr("Không tìm thấy ảnh tương ứng trong thư mục JSON"))
 
             self.current_combined_json_path = json_path
             self.current_directory = json_dir
             self.update_all_pages()
             self.update_ui_state()
-            self.statusBar().showMessage(f"Đã mở {created} trang từ JSON: {os.path.basename(json_path)}", 3000)
+            self.statusBar().showMessage(tr("Đã mở {0} trang từ JSON: {1}").format(created, os.path.basename(json_path)), 3000)
 
         except Exception as exc:
-            QMessageBox.critical(self, "Lỗi nạp dữ liệu", f"Không thể nạp dữ liệu JSON: {str(exc)}")
+            QMessageBox.critical(self, tr("Lỗi nạp dữ liệu"), tr("Không thể nạp dữ liệu JSON: {0}").format(str(exc)))
 
     # ── display / edit mode ───────────────────────────────────────────────────
 
@@ -2267,7 +2260,7 @@ class MangaWebtoonViewer(QMainWindow):
         if not self.edit_mode:
             self.edit_panel.close_pane()
         self.statusBar().showMessage(
-            f"Edit Mode: {'BẬT' if self.edit_mode else 'TẮT'}", 2500
+            f"Edit Mode: {tr("BẬT") if self.edit_mode else tr("TẮT")}", 2500
         )
         self.update_ui_state()
         self.update_all_pages()
@@ -2338,32 +2331,32 @@ class MangaWebtoonViewer(QMainWindow):
             page.update()
         self.mark_dirty()
         self.statusBar().showMessage(
-            f"{'Tăng' if delta > 0 else 'Giảm'} cỡ chữ {abs(delta)} cho {count} textbox", 2500
+            tr("{0} cỡ chữ {1} cho {2} textbox").format('Tăng' if delta > 0 else 'Giảm', abs(delta), count), 2500
         )
 
     def mirror_all_pages(self):
         self.push_undo(self.pages)
         for page in self.pages:
             page.mirror_blocks()
-        self.statusBar().showMessage(f"Đã mirror {len(self.pages)} trang", 2000)
+        self.statusBar().showMessage(tr("Đã mirror {0} trang").format(len(self.pages)), 2000)
 
     def replace_text_globally(self):
-        find_text, ok = QInputDialog.getText(self, "Tìm văn bản", "Tìm:")
+        find_text, ok = QInputDialog.getText(self, tr("Tìm văn bản"), tr("Tìm:"))
         if not ok or not find_text:
             return
-        replace_str, ok = QInputDialog.getText(self, "Thay thế", "Thay bằng:")
+        replace_str, ok = QInputDialog.getText(self, tr("Thay thế"), tr("Thay bằng:"))
         if not ok:
             return
         self.push_undo(self.pages)
         changed = sum(page.replace_text(find_text, replace_str) for page in self.pages)
-        self.statusBar().showMessage(f"Đã thay {changed} vị trí", 2500)
+        self.statusBar().showMessage(tr("Đã thay {0} vị trí").format(changed), 2500)
 
     def replace_font_globally(self):
         from PyQt6.QtGui import QFontDatabase
         
         used_fonts = sorted({b.font_family for page in self.pages for b in page.blocks})
         if not used_fonts:
-            QMessageBox.information(self, "Thay thế font", "Chưa có font nào.")
+            QMessageBox.information(self, tr("Thay thế font"), tr("Chưa có font nào."))
             return
             
         # Lấy danh sách toàn bộ font hệ thống đang có trên máy
@@ -2385,7 +2378,7 @@ class MangaWebtoonViewer(QMainWindow):
             self.push_undo(target_pages)
             changed = sum(page.replace_font(old_font, new_font) for page in target_pages)
             if changed:
-                self.statusBar().showMessage(f"Đã thay {changed} block", 2500)
+                self.statusBar().showMessage(tr("Đã thay {0} block").format(changed), 2500)
 
     # ── page-shift operations ─────────────────────────────────────────────────
 
@@ -2416,11 +2409,11 @@ class MangaWebtoonViewer(QMainWindow):
             if auto_page in self.pages:
                 active_idx = self.pages.index(auto_page)
                 self.statusBar().showMessage(
-                    f"Đã tự chọn trang active: {os.path.basename(auto_page.img_path)}",
+                    tr("Đã tự chọn trang active: {0}").format(os.path.basename(auto_page.img_path)),
                     2000,
                 )
             else:
-                self.statusBar().showMessage("Không thể tự xác định trang active.", 3000)
+                self.statusBar().showMessage(tr("Không thể tự xác định trang active."), 3000)
                 return
 
         if scope == "all":
@@ -2433,7 +2426,7 @@ class MangaWebtoonViewer(QMainWindow):
             return
 
         if len(affected) < 2:
-            self.statusBar().showMessage("Cần ít nhất 2 trang để dịch chuyển.", 2500)
+            self.statusBar().showMessage(tr("Cần ít nhất 2 trang để dịch chuyển."), 2500)
             return
 
         # Snapshot the current block lists before modifying anything
@@ -2453,9 +2446,9 @@ class MangaWebtoonViewer(QMainWindow):
             self.pages[affected[-1]].set_blocks_direct([])
 
         self.mark_dirty()
-        direction_str = "về sau" if direction == "forward" else "về trước"
+        direction_str = tr("về sau") if direction == "forward" else tr("về trước")
         self.statusBar().showMessage(
-            f"Đã dịch chuyển khối {direction_str} trên {len(affected)} trang", 2500
+            tr("Đã dịch chuyển khối {0} trên {1} trang").format(direction_str, len(affected)), 2500
         )
 
     # ── save ──────────────────────────────────────────────────────────────────
@@ -2464,12 +2457,12 @@ class MangaWebtoonViewer(QMainWindow):
         if not self.pages:
             return
         if self.archive_sources and self._archive_loading:
-            self.statusBar().showMessage("Đang giải nén nền, hãy đợi tải xong các trang rồi lưu.", 3000)
+            self.statusBar().showMessage(tr("Đang giải nén nền, hãy đợi tải xong các trang rồi lưu."), 3000)
             return
         path = self.current_combined_json_path
         if not path:
             path, _ = QFileDialog.getSaveFileName(
-                self, "Lưu project tổng hợp", "", "MangaText (*.mgt);;JSON (*.json)"
+                self, tr("Lưu project tổng hợp"), "", "MangaText (*.mgt);;JSON (*.json)"
             )
             if not path:
                 return
@@ -2489,10 +2482,10 @@ class MangaWebtoonViewer(QMainWindow):
             self.is_dirty = False
             self.update_ui_state()
             self.statusBar().showMessage(
-                f"Đã lưu {len(self.pages)} trang → {os.path.basename(path)}", 3000
+                tr("Đã lưu {0} trang → {1}").format(len(self.pages), os.path.basename(path)), 3000
             )
         except Exception as exc:
-            QMessageBox.critical(self, "Lưu JSON", str(exc))
+            QMessageBox.critical(self, tr("Lưu JSON"), str(exc))
 
     def _save_to_mgt(self, path):
         """Rewrite the .mgt the pages came from: edited project.json plus the unchanged inpaint layers."""
@@ -2508,22 +2501,22 @@ class MangaWebtoonViewer(QMainWindow):
                     layers[entry] = data
             pages.append(payload)
         try:
-            with busy_dialog(self, "Đang lưu", f"Đang ghi {os.path.basename(path)}..."):
+            with busy_dialog(self, tr("Đang lưu"), tr("Đang ghi {0}...").format(os.path.basename(path))):
                 project = {"type": "combined_project", "format": "mgt", "pages": pages}
                 run_blocking(self, lambda: write_mgt(path, project, layers))
         except OSError as exc:
-            QMessageBox.warning(self, "Lưu MGT", f"Không ghi được {path}:\n{exc}\n\nHãy chọn nơi lưu khác.")
-            other, _ = QFileDialog.getSaveFileName(self, "Lưu project", path, "MangaText (*.mgt)")
+            QMessageBox.warning(self, tr("Lưu MGT"), tr("Không ghi được {0}:\n{1}\n\nHãy chọn nơi lưu khác.").format(path, exc))
+            other, _ = QFileDialog.getSaveFileName(self, tr("Lưu project"), path, "MangaText (*.mgt)")
             if other:
                 self._save_to_mgt(other)
             return
         except Exception as exc:
-            QMessageBox.critical(self, "Lưu MGT", str(exc))
+            QMessageBox.critical(self, tr("Lưu MGT"), str(exc))
             return
         self.current_combined_json_path = path
         self.is_dirty = False
         self.update_ui_state()
-        self.statusBar().showMessage(f"Đã lưu {len(self.pages)} trang → {os.path.basename(path)}", 3000)
+        self.statusBar().showMessage(tr("Đã lưu {0} trang → {1}").format(len(self.pages), os.path.basename(path)), 3000)
 
     def _update_controller(self):
         if getattr(self, "_updates", None) is None:
@@ -2535,6 +2528,11 @@ class MangaWebtoonViewer(QMainWindow):
 
     def check_for_updates(self):
         self._update_controller().check_now()
+
+    def change_language(self):
+        from manga_editor.i18n_ui import choose_language
+
+        choose_language(self, QSettings("MyMangaTool", "MangaReader"), "reader")
 
     def schedule_update_check(self):
         self._update_controller().schedule_auto_check()
@@ -2581,10 +2579,10 @@ if __name__ == "__main__":
 
     splash = LoadingSplash()
     splash.show()
-    splash.set_step("Đang nạp font tích hợp...", 0.3)
+    splash.set_step(tr("Đang nạp font tích hợp..."), 0.3)
     register_builtin_fonts()
     load_user_fonts()
-    splash.set_step("Đang dựng giao diện đọc truyện...", 0.7)
+    splash.set_step(tr("Đang dựng giao diện đọc truyện..."), 0.7)
     window = MangaWebtoonViewer()
     enable_dark_title_bar(window)
     window.showMaximized()

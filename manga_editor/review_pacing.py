@@ -1,5 +1,6 @@
 """Request pacing and rate-limit retry for AI batch reviews (proofreading, spellcheck)."""
 
+from .i18n import tr
 import re
 import time
 
@@ -87,11 +88,11 @@ def run_paced_batches(items, batch_size, run_batch, pacer, wait, on_status, shou
                 return run
             delay = pacer.seconds_until_ready()
             if delay > 0:
-                wait(delay, f"Chờ {{s}}s để giữ giới hạn {pacer.rpm} request/phút ({start}/{total} xong)...")
+                wait(delay, tr("Chờ {{s}}s để giữ giới hạn {0} request/phút ({1}/{2} xong)...").format(pacer.rpm, start, total))
                 if should_stop():
                     run.stopped = True
                     return run
-            on_status(f"Đang soát {min(start + len(batch), total)}/{total}...")
+            on_status(tr("Đang soát {0}/{1}...").format(min(start + len(batch), total), total))
             pacer.mark_started()
             try:
                 run.results.update(run_batch(batch))
@@ -101,7 +102,7 @@ def run_paced_batches(items, batch_size, run_batch, pacer, wait, on_status, shou
                     retries += 1
                     pause = retry_delay_seconds(exc, pacer.interval)
                     pacer.defer(pause)
-                    on_status(f"Bị giới hạn tốc độ, thử lại lần {retries}/{max_retries}...")
+                    on_status(tr("Bị giới hạn tốc độ, thử lại lần {0}/{1}...").format(retries, max_retries))
                     continue
                 run.error = exc
                 return run

@@ -12,6 +12,7 @@ other fonts are imported once by each user (see font_library). Files written by 
 "fonts/<font file>"; those are read so the text keeps its look, but a re-save drops them.
 """
 
+from .i18n import tr
 import hashlib
 import json
 import os
@@ -51,7 +52,7 @@ def encode_layer(image, formats=LAYER_FORMATS):
         buffer.open(QIODevice.OpenModeFlag.WriteOnly)
         if image.save(buffer, fmt, quality):
             return bytes(buffer.data()), extension
-    raise OSError("Không mã hóa được lớp inpaint")
+    raise OSError(tr("Không mã hóa được lớp inpaint"))
 
 
 def image_from_bytes(data):
@@ -80,10 +81,10 @@ class MgtArchive:
                 try:
                     raw = archive.read(PROJECT_ENTRY)
                 except KeyError as exc:
-                    raise ValueError(f"File .mgt thiếu {PROJECT_ENTRY}") from exc
+                    raise ValueError(tr("File .mgt thiếu {0}").format(PROJECT_ENTRY)) from exc
             data = json.loads(raw.decode("utf-8"))
             if not isinstance(data, dict) or not isinstance(data.get("pages"), list):
-                raise ValueError("File .mgt không chứa project tổng hợp hợp lệ")
+                raise ValueError(tr("File .mgt không chứa project tổng hợp hợp lệ"))
             self._project = data
         return self._project
 

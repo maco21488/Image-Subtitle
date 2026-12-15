@@ -3,6 +3,7 @@
 Narrate: an upright rectangle. Conversation: round, oval or irregular with a smooth outline.
 Scream: a broken, star-like outline made of spikes. Boxes without a mask or with a tilted rectangle stay unclassified.
 """
+from .i18n import tr
 import math
 
 import cv2
@@ -14,9 +15,9 @@ NARRATE, CONVERSATION, SCREAM = "narrate", "conversation", "scream"
 BUBBLE_TYPES = (NARRATE, CONVERSATION, SCREAM)
 BUBBLE_LABELS = {NARRATE: "Narrate", CONVERSATION: "Conversation", SCREAM: "Scream"}
 BUBBLE_HINTS = {
-    NARRATE: "mask hình chữ nhật không nghiêng",
-    CONVERSATION: "mask tròn, elip hoặc bất quy tắc có biên dạng cong mềm",
-    SCREAM: "mask có biên dạng gãy khúc như ngôi sao, không cong",
+    NARRATE: tr("mask hình chữ nhật không nghiêng"),
+    CONVERSATION: tr("mask tròn, elip hoặc bất quy tắc có biên dạng cong mềm"),
+    SCREAM: tr("mask có biên dạng gãy khúc như ngôi sao, không cong"),
 }
 
 MIN_AREA = 40.0  # below this a mask is noise

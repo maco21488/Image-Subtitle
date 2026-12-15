@@ -1,4 +1,5 @@
 """Right-hand panel: Excel-like 'Format Shape' properties plus the textbox list."""
+from .i18n import tr
 from PyQt6.QtCore import Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QBoxLayout, QButtonGroup, QFrame, QLabel, QScrollArea, QSizePolicy, QStackedWidget,
@@ -41,8 +42,8 @@ class SidePanel(QWidget):
         self.collapse_btn = QToolButton()
         self.collapse_btn.setAutoRaise(True)
         self.collapse_btn.clicked.connect(self.toggle_collapsed)
-        self.properties_btn = self._make_tab_button("properties", "Thuộc tính", "Định dạng chi tiết của textbox")
-        self.list_btn = self._make_tab_button("list", "Danh sách textbox", "Xem và sửa nội dung từng textbox")
+        self.properties_btn = self._make_tab_button("properties", tr("Thuộc tính"), tr("Định dạng chi tiết của textbox"))
+        self.list_btn = self._make_tab_button("list", tr("Danh sách textbox"), tr("Xem và sửa nội dung từng textbox"))
         self._tabs = QButtonGroup(self)
         self._tabs.addButton(self.properties_btn, self.PAGE_PROPERTIES)
         self._tabs.addButton(self.list_btn, self.PAGE_LIST)
@@ -96,7 +97,7 @@ class SidePanel(QWidget):
         scope_lay = QVBoxLayout(scope_box)
         scope_lay.setContentsMargins(10, 8, 10, 8)
         scope_lay.setSpacing(4)
-        scope_lay.addWidget(QLabel("Áp dụng cho"))
+        scope_lay.addWidget(QLabel(tr("Áp dụng cho")))
         scope_lay.addWidget(scope_widget)
         lay.addWidget(scope_box)
 
@@ -117,7 +118,7 @@ class SidePanel(QWidget):
         button = self._tabs.button(page)
         if button is not None:
             button.setChecked(True)
-        self.title_label.setText("Thuộc tính" if page == self.PAGE_PROPERTIES else "Danh sách textbox")
+        self.title_label.setText(tr("Thuộc tính") if page == self.PAGE_PROPERTIES else tr("Danh sách textbox"))
         if self._settings is not None:
             self._settings.setValue("side_panel_page", page)
 
@@ -153,8 +154,8 @@ class SidePanel(QWidget):
         self.collapse_btn.setIcon(icon("chevron_left" if self._collapsed else "chevron_right", 18))
         set_tip(
             self.collapse_btn,
-            "Mở rộng panel" if self._collapsed else "Thu gọn panel",
-            desc="Thu gọn để có thêm chỗ cho ảnh",
+            tr("Mở rộng panel") if self._collapsed else tr("Thu gọn panel"),
+            desc=tr("Thu gọn để có thêm chỗ cho ảnh"),
         )
         if self._settings is not None:
             self._settings.setValue("side_panel_collapsed", self._collapsed)

@@ -1,3 +1,4 @@
+from .i18n import tr
 import os
 import cv2
 import numpy as np
@@ -48,7 +49,7 @@ def load_cv_image(image_path, with_clean_layer=True):
         array = np.fromfile(image_path, np.uint8)
         image = cv2.imdecode(array, cv2.IMREAD_COLOR)
         if image is None:
-            raise ValueError(f"Không thể đọc ảnh: {image_path}")
+            raise ValueError(tr("Không thể đọc ảnh: {0}").format(image_path))
     layer = get_clean_layer(image_path) if with_clean_layer else None
     if layer is not None:
         image = qimage_to_bgr(composite_clean_layer(bgr_to_qimage(image), layer))

@@ -16,7 +16,7 @@ from manga_editor.main_window import MangaEditorPro
 from manga_editor.models import TextBlock
 from manga_editor.print_dialog import PrintDialog
 from manga_editor.print_export import (
-    OutputOptions, cell_rects, export_pdf, paint_page, placement, print_pages, sheet_orientation,
+    OutputOptions, cell_rects, export_pdf, paint_page, placement, placement_xy, print_pages, printed_size, sheet_orientation,
 )
 
 APP = QApplication.instance() or QApplication([])
@@ -203,6 +203,38 @@ class SheetLayoutTests(unittest.TestCase):
         _, corner = placement(size, cell, OutputOptions(align="topleft"), 600)
         self.assertEqual((corner.x(), corner.y()), (0, 0))
 
+    def test_size_mode_fixes_one_side_and_the_other_follows_the_ratio(self):
+        size, cell = QSize(400, 600), QRectF(0, 0, 2000, 2000)
+        width_only = OutputOptions(scale_mode="size", width_mm=50.8)  # 2 in = 1200 dots at 600 dpi = 3 dots per pixel
+        self.assertEqual([round(v, 6) for v in placement_xy(size, cell, width_only, 600)[:2]], [3.0, 3.0])
+        height_only = OutputOptions(scale_mode="size", height_mm=76.2)  # 3 in = 1800 dots over 600 px
+        self.assertEqual([round(v, 6) for v in placement_xy(size, cell, height_only, 600)[:2]], [3.0, 3.0])
+        self.assertAlmostEqual(placement(size, cell, width_only, 600)[0], 3.0)
+
+    def test_size_mode_with_both_sides_fits_or_stretches(self):
+        size, cell = QSize(400, 600), QRectF(0, 0, 2000, 2000)
+        both = dict(scale_mode="size", width_mm=50.8, height_mm=152.4)  # 3 and 6 dots per pixel
+        self.assertEqual([round(v, 6) for v in placement_xy(size, cell, OutputOptions(**both), 600)[:2]], [3.0, 3.0])
+        stretched = placement_xy(size, cell, OutputOptions(size_fit="stretch", **both), 600)[:2]
+        self.assertEqual([round(v, 6) for v in stretched], [3.0, 6.0])
+
+    def test_size_mode_without_a_size_falls_back_to_fit(self):
+        size, cell = QSize(400, 600), QRectF(0, 0, 2000, 2000)
+        scale = placement_xy(size, cell, OutputOptions(scale_mode="size"), 600)[0]
+        self.assertAlmostEqual(scale, 2000 / 600)
+
+    def test_printed_size_reports_the_dpi(self):
+        size = QSize(400, 600)
+        self.assertIsNone(printed_size(size, OutputOptions(scale_mode="size")))
+        (width, height), (dpi_x, dpi_y) = printed_size(size, OutputOptions(width_mm=101.6))
+        self.assertAlmostEqual(width, 101.6)
+        self.assertAlmostEqual(height, 152.4)
+        self.assertAlmostEqual(dpi_x, 100)
+        self.assertAlmostEqual(dpi_y, 100)
+        _, (dpi_x, dpi_y) = printed_size(size, OutputOptions(width_mm=101.6, height_mm=100, size_fit="stretch"))
+        self.assertAlmostEqual(dpi_x, 100)
+        self.assertAlmostEqual(dpi_y, 152.4)
+
     def test_auto_orientation_follows_the_pages_on_the_sheet(self):
         portrait, landscape = QSize(400, 600), QSize(800, 500)
         auto = OutputOptions()
@@ -267,6 +299,23 @@ class PrinterJobTests(_Files):
         x0, y0, x1, y1 = pdf[0].get_image_info()[0]["bbox"]
         self.assertGreaterEqual(x1 - x0, pdf[0].rect.width - 1)
         self.assertGreaterEqual(y1 - y0, pdf[0].rect.height - 1)
+
+    def test_a_size_in_mm_is_printed_at_that_size_and_can_stretch(self):
+        image = self._image("a.png", (400, 600))
+        _, pdf = self._print([(image, [])], scale_mode="size", width_mm=50.8, height_mm=50.8)
+        x0, y0, x1, y1 = pdf[0].get_image_info()[0]["bbox"]
+        self.assertAlmostEqual(y1 - y0, 144, delta=1.5)  # the height limits it: 2 in, the width keeps the ratio
+        self.assertAlmostEqual(x1 - x0, 96, delta=1.5)
+
+        _, pdf = self._print([(image, [])], scale_mode="size", width_mm=50.8, height_mm=50.8, size_fit="stretch")
+        x0, y0, x1, y1 = pdf[0].get_image_info()[0]["bbox"]
+        self.assertAlmostEqual(x1 - x0, 144, delta=1.5)
+        self.assertAlmostEqual(y1 - y0, 144, delta=1.5)
+
+        _, pdf = self._print([(image, [])], scale_mode="size", width_mm=50.8)
+        x0, y0, x1, y1 = pdf[0].get_image_info()[0]["bbox"]
+        self.assertAlmostEqual(x1 - x0, 144, delta=1.5)
+        self.assertAlmostEqual(y1 - y0, 216, delta=1.5)
 
     def test_big_pictures_can_be_reduced_to_a_dpi(self):
         image = self._image("big.png", (2000, 3000))
@@ -341,6 +390,31 @@ class PrintDialogTests(_Files):
         dialog._update_preview()
         self.assertEqual(dialog.preview.pageCount(), 12)
         self.assertIn("20", dialog.preview_note.text())
+
+    def test_the_size_in_mm_shows_the_dpi_and_warns_when_it_does_not_fit(self):
+        dialog = self._dialog()
+        dialog.paper_combo.setCurrentIndex(dialog.paper_combo.findText("A4"))
+        dialog.scale_combo.setCurrentIndex(dialog.scale_combo.findData("size"))
+        self.assertTrue(dialog.width_spin.isEnabled())
+        self.assertFalse(dialog.size_fit_combo.isEnabled())
+        self.assertIn("DPI", dialog.size_info.text())  # asks for a size first
+
+        dialog.width_spin.setValue(101.6)  # 400 px over 4 in
+        self.assertIn("100 DPI", dialog.size_info.text())
+        self.assertIn("152.4", dialog.size_info.text())
+        self.assertIn("thấp", dialog.size_info.text())
+        self.assertNotIn("Vượt", dialog.size_info.text())
+
+        dialog.height_spin.setValue(100)
+        self.assertTrue(dialog.size_fit_combo.isEnabled())
+        dialog.size_fit_combo.setCurrentIndex(1)
+        self.assertIn("100 × 152 DPI", dialog.size_info.text())
+        opts = dialog._options()
+        self.assertEqual((opts.scale_mode, opts.width_mm, opts.height_mm, opts.size_fit), ("size", 101.6, 100, "stretch"))
+
+        dialog.height_spin.setValue(0)
+        dialog.width_spin.setValue(400)  # 600 mm tall on an A4 sheet
+        self.assertIn("Vượt", dialog.size_info.text())
 
     def test_printer_only_options_are_disabled_for_a_pdf(self):
         dialog = self._dialog()

@@ -1,5 +1,6 @@
 """Auto style: pick which saved style goes to which kind of speech bubble, for this page or every page."""
 
+from .i18n import tr
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QComboBox, QDialog, QDialogButtonBox, QGridLayout, QLabel, QRadioButton, QVBoxLayout, QWidget,
@@ -8,7 +9,7 @@ from PyQt6.QtWidgets import (
 from . import style_presets
 from .auto_style import BUBBLE_HINTS, BUBBLE_LABELS, BUBBLE_TYPES
 
-NO_STYLE = "(Không áp dụng)"
+NO_STYLE = tr("(Không áp dụng)")
 SCOPE_PAGE, SCOPE_ALL = "page", "all"
 SETTINGS_KEY = "auto_style"
 
@@ -32,16 +33,16 @@ class AutoStyleDialog(QDialog):
         self.setMinimumWidth(560)
         self._count_for_scope = count_for_scope
 
-        intro = QLabel("Chọn style cho từng loại bóng thoại. Loại để “(Không áp dụng)” sẽ được giữ nguyên.")
+        intro = QLabel(tr("Chọn style cho từng loại bóng thoại. Loại để “(Không áp dụng)” sẽ được giữ nguyên."))
         intro.setWordWrap(True)
 
-        self.page_radio = QRadioButton("Trang hiện tại")
-        self.all_radio = QRadioButton("Toàn bộ trang")
+        self.page_radio = QRadioButton(tr("Trang hiện tại"))
+        self.all_radio = QRadioButton(tr("Toàn bộ trang"))
         (self.all_radio if scope == SCOPE_ALL else self.page_radio).setChecked(True)
         scope_row = QWidget()
         scope_layout = QGridLayout(scope_row)
         scope_layout.setContentsMargins(0, 0, 0, 0)
-        scope_layout.addWidget(QLabel("Phạm vi:"), 0, 0)
+        scope_layout.addWidget(QLabel(tr("Phạm vi:")), 0, 0)
         scope_layout.addWidget(self.page_radio, 0, 1)
         scope_layout.addWidget(self.all_radio, 0, 2)
         scope_layout.setColumnStretch(3, 1)
@@ -76,7 +77,7 @@ class AutoStyleDialog(QDialog):
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         self.ok_button = buttons.button(QDialogButtonBox.StandardButton.Ok)
-        self.ok_button.setText("Áp dụng")
+        self.ok_button.setText(tr("Áp dụng"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
 
@@ -107,8 +108,8 @@ class AutoStyleDialog(QDialog):
             styled += number if chosen[kind] else 0
         unknown = counts.get(None, 0)
         self.unknown_label.setText(
-            f"{unknown} textbox không phân loại được (không có mask, hoặc mask hình chữ nhật bị nghiêng) — giữ nguyên."
+            tr("{0} textbox không phân loại được (không có mask, hoặc mask hình chữ nhật bị nghiêng) — giữ nguyên.").format(unknown)
             if unknown else ""
         )
-        self.summary_label.setText(f"Sẽ áp style cho {styled} textbox.")
+        self.summary_label.setText(tr("Sẽ áp style cho {0} textbox.").format(styled))
         self.ok_button.setEnabled(styled > 0)

@@ -1,3 +1,4 @@
+from .i18n import tr
 import copy
 import math
 
@@ -7,7 +8,7 @@ from PyQt6.QtGui import QColor, QTextCursor, QTextDocument
 from .builtin_fonts import DEFAULT_FONT_FAMILY
 
 
-TEXT_SLOT_LABELS = ("Văn bản gốc", "Bản dịch 1", "Bản dịch 2")
+TEXT_SLOT_LABELS = (tr("Văn bản gốc"), tr("Bản dịch 1"), tr("Bản dịch 2"))
 TRANSPARENT_MASK_COLOR = "transparent"
 
 
@@ -70,7 +71,7 @@ def transform_text_case(text, mode):
         return str(text).lower()
     if mode == "proper":
         return str(text).title()
-    raise ValueError(f"Kiểu chữ không hợp lệ: {mode}")
+    raise ValueError(tr("Kiểu chữ không hợp lệ: {0}").format(mode))
 
 
 def _has_mask(block):
@@ -119,7 +120,7 @@ def split_block_rects(rect, angle, orientation, first_side, ratio):
             first = QRectF(rect.left(), rect.top(), rect.width(), first_height)
             second = QRectF(rect.left(), rect.top() + first_height, rect.width(), second_height)
     else:
-        raise ValueError(f"Không thể chia theo {orientation}/{first_side}")
+        raise ValueError(tr("Không thể chia theo {0}/{1}").format(orientation, first_side))
     return _rotated_piece(rect, angle, first), _rotated_piece(rect, angle, second)
 
 

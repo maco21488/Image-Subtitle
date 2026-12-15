@@ -1,4 +1,5 @@
 """Qt side of the updater: check GitHub, offer the update, download it with progress, install and restart."""
+from .i18n import tr
 import os
 import shutil
 import tempfile
@@ -63,7 +64,7 @@ class UpdateController(QObject):
             except UpdateError as error:
                 self._checked.emit(None, str(error), manual)
             except Exception as error:  # a worker thread must never raise: the result goes back through the signal
-                self._checked.emit(None, f"Lỗi không mong muốn: {error}", manual)
+                self._checked.emit(None, tr("Lỗi không mong muốn: {0}").format(error), manual)
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -73,20 +74,20 @@ class UpdateController(QObject):
         self._busy = False
         if release is None:
             if manual:
-                QMessageBox.warning(self.window, "Cập nhật", error)
+                QMessageBox.warning(self.window, tr("Cập nhật"), error)
             return
         self.settings.setValue("update/last_check", time.time())
         asset = updater.find_asset(release, self.target.asset_prefix)
         if not updater.is_newer(release.tag, updater.current_version()):
             if manual:
                 QMessageBox.information(
-                    self.window, "Cập nhật", f"Bạn đang dùng bản mới nhất (v{updater.current_version()}).",
+                    self.window, tr("Cập nhật"), tr("Bạn đang dùng bản mới nhất (v{0}).").format(updater.current_version()),
                 )
             return
         if asset is None:
             if manual:
                 QMessageBox.information(
-                    self.window, "Cập nhật", f"Bản {release.tag} chưa có gói cho {self.target.name}.",
+                    self.window, tr("Cập nhật"), tr("Bản {0} chưa có gói cho {1}.").format(release.tag, self.target.name),
                 )
             return
         if not manual and self.settings.value("update/skipped", "", type=str) == release.tag:
@@ -97,18 +98,18 @@ class UpdateController(QObject):
         can_install = self.target.supported()
         box = QMessageBox(self.window)
         box.setIcon(QMessageBox.Icon.Information)
-        box.setWindowTitle("Có bản cập nhật")
-        box.setText(f"{self.target.name} {release.tag} đã có (đang dùng v{updater.current_version()}).")
+        box.setWindowTitle(tr("Có bản cập nhật"))
+        box.setText(tr("{0} {1} đã có (đang dùng v{2}).").format(self.target.name, release.tag, updater.current_version()))
         if release.notes:
             box.setDetailedText(release.notes)
         if can_install:
-            box.setInformativeText("Tải và cài đặt bây giờ?")
-            install = box.addButton("Cập nhật ngay", QMessageBox.ButtonRole.AcceptRole)
+            box.setInformativeText(tr("Tải và cài đặt bây giờ?"))
+            install = box.addButton(tr("Cập nhật ngay"), QMessageBox.ButtonRole.AcceptRole)
         else:
-            box.setInformativeText("Bản chạy từ mã nguồn không tự cập nhật được. Mở trang tải về?")
-            install = box.addButton("Mở trang tải về", QMessageBox.ButtonRole.AcceptRole)
-        skip = box.addButton("Bỏ qua bản này", QMessageBox.ButtonRole.DestructiveRole)
-        box.addButton("Để sau", QMessageBox.ButtonRole.RejectRole)
+            box.setInformativeText(tr("Bản chạy từ mã nguồn không tự cập nhật được. Mở trang tải về?"))
+            install = box.addButton(tr("Mở trang tải về"), QMessageBox.ButtonRole.AcceptRole)
+        skip = box.addButton(tr("Bỏ qua bản này"), QMessageBox.ButtonRole.DestructiveRole)
+        box.addButton(tr("Để sau"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         clicked = box.clickedButton()
         if clicked is skip:
@@ -125,8 +126,8 @@ class UpdateController(QObject):
         self._busy = True
         self._cancel.clear()
         self._temp_dir = tempfile.mkdtemp(prefix="manga_update_")
-        dialog = QProgressDialog(f"Đang tải {asset.name}...", "Hủy", 0, 100, self.window)
-        dialog.setWindowTitle("Đang tải bản cập nhật")
+        dialog = QProgressDialog(tr("Đang tải {0}...").format(asset.name), tr("Hủy"), 0, 100, self.window)
+        dialog.setWindowTitle(tr("Đang tải bản cập nhật"))
         dialog.setWindowModality(Qt.WindowModality.WindowModal)
         dialog.setMinimumDuration(0)
         dialog.setAutoClose(False)
@@ -148,7 +149,7 @@ class UpdateController(QObject):
             except UpdateError as error:
                 self._downloaded.emit("", str(error))
             except Exception as error:
-                self._downloaded.emit("", f"Lỗi không mong muốn: {error}")
+                self._downloaded.emit("", tr("Lỗi không mong muốn: {0}").format(error))
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -158,7 +159,7 @@ class UpdateController(QObject):
         if total > 0:
             self._dialog.setMaximum(total)
             self._dialog.setValue(min(done, total))
-            self._dialog.setLabelText(f"Đã tải {done / 1048576:.1f} / {total / 1048576:.1f} MB")
+            self._dialog.setLabelText(tr("Đã tải {0:.1f} / {1:.1f} MB").format(done / 1048576, total / 1048576))
 
     def _on_downloaded(self, path, error):
         dialog, self._dialog = self._dialog, None
@@ -168,7 +169,7 @@ class UpdateController(QObject):
         if not path:
             self._finish()
             if error:
-                QMessageBox.warning(self.window, "Cập nhật", error)
+                QMessageBox.warning(self.window, tr("Cập nhật"), error)
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
@@ -192,10 +193,10 @@ class UpdateController(QObject):
     def _offer_manual(self, message):
         box = QMessageBox(self.window)
         box.setIcon(QMessageBox.Icon.Warning)
-        box.setWindowTitle("Cập nhật thất bại")
+        box.setWindowTitle(tr("Cập nhật thất bại"))
         box.setText(message)
-        open_page = box.addButton("Mở trang tải về", QMessageBox.ButtonRole.AcceptRole)
-        box.addButton("Đóng", QMessageBox.ButtonRole.RejectRole)
+        open_page = box.addButton(tr("Mở trang tải về"), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(tr("Đóng"), QMessageBox.ButtonRole.RejectRole)
         box.exec()
         if box.clickedButton() is open_page:
             page = self._release.page_url if self._release else updater.RELEASES_URL
@@ -204,18 +205,22 @@ class UpdateController(QObject):
     # ── Restart ───────────────────────────────────────────────────────────────────────────────
     def _offer_restart(self):
         answer = QMessageBox.question(
-            self.window, "Cập nhật xong",
-            f"Đã cập nhật {self.target.name}. Khởi động lại ngay để dùng bản mới?",
+            self.window, tr("Cập nhật xong"),
+            tr("Đã cập nhật {0}. Khởi động lại ngay để dùng bản mới?").format(self.target.name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        self.window.close()
-        if self.window.isVisible():  # the window refused to close (unsaved changes), so keep running
-            return
-        try:
-            command = self.target.relaunch_command()
-            updater.relaunch(command, cwd=os.path.dirname(command[0]))
-        except OSError as error:
-            QMessageBox.warning(None, "Cập nhật", f"Không tự mở lại được ứng dụng: {error}")
-        QApplication.quit()
+        restart_window(self.window, self.target.relaunch_command())
+
+
+def restart_window(window, command):
+    """Close `window` and start `command` in its place; stays open when the window refuses to close (unsaved changes)."""
+    window.close()
+    if window.isVisible():
+        return
+    try:
+        updater.relaunch(command, cwd=os.path.dirname(command[0]))
+    except OSError as error:
+        QMessageBox.warning(None, tr("Cập nhật"), tr("Không tự mở lại được ứng dụng: {0}").format(error))
+    QApplication.quit()

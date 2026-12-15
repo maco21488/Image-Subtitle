@@ -1,5 +1,6 @@
 """Matching helpers for importing PDF OCR text into existing image text boxes."""
 
+from .i18n import tr
 from PyQt6.QtCore import QRectF
 
 NEW_TEXTBOX = "new"  # target marker: create an unmasked text box for the PDF text
@@ -13,7 +14,7 @@ def build_pdf_text_import_records(pdf_pages, image_pages, page_blocks, ambiguity
     """
     if len(pdf_pages) != len(image_pages):
         raise ValueError(
-            f"Số trang không khớp: PDF có {len(pdf_pages)} trang, ảnh có {len(image_pages)} trang."
+            tr("Số trang không khớp: PDF có {0} trang, ảnh có {1} trang.").format(len(pdf_pages), len(image_pages))
         )
 
     records = []
@@ -22,7 +23,7 @@ def build_pdf_text_import_records(pdf_pages, image_pages, page_blocks, ambiguity
         image_width = float(image_page["width"])
         image_height = float(image_page["height"])
         if render_width <= 0 or render_height <= 0 or image_width <= 0 or image_height <= 0:
-            raise ValueError(f"Kích thước trang không hợp lệ ở trang {page_index + 1}.")
+            raise ValueError(tr("Kích thước trang không hợp lệ ở trang {0}.").format(page_index + 1))
 
         scale_x = image_width / float(render_width)
         scale_y = image_height / float(render_height)
@@ -54,15 +55,15 @@ def build_pdf_text_import_records(pdf_pages, image_pages, page_blocks, ambiguity
 
             target_index = None
             if not candidates:
-                status = "Không khớp"
+                status = tr("Không khớp")
             elif len(candidates) > 1 and candidates[0][0] - candidates[1][0] < ambiguity_gap:
-                status = "Mơ hồ"
+                status = tr("Mơ hồ")
             else:
                 target_index = candidates[0][1]
-                status = "Khớp"
+                status = tr("Khớp")
 
             if ratio_error > 0.03:
-                status = f"{status}; lệch tỉ lệ {ratio_error:.0%}"
+                status = tr("{0}; lệch tỉ lệ {1:.0%}").format(status, ratio_error)
             records.append({
                 "page_index": page_index,
                 "page_label": f"Trang {page_index + 1}",

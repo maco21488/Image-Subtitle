@@ -1,5 +1,6 @@
 """Start-up screen: dark like the app, naming the step being loaded and how far along it is."""
 
+from .i18n import tr
 from PyQt6.QtCore import QRectF, QSize, Qt
 from PyQt6.QtGui import QColor, QFont, QPainter, QPen, QPixmap
 from PyQt6.QtWidgets import QApplication, QSplashScreen
@@ -14,7 +15,7 @@ class LoadingSplash(QSplashScreen):
         pixmap = QPixmap(SIZE)
         pixmap.fill(QColor(PANEL_BG))
         super().__init__(pixmap, Qt.WindowType.WindowStaysOnTopHint)
-        self._message = "Đang khởi động..."
+        self._message = tr("Đang khởi động...")
         self._progress = 0.0
 
     def set_step(self, message, progress=None):

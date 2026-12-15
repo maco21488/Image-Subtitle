@@ -1,3 +1,4 @@
+from .i18n import tr, untr
 import os
 import copy
 from PyQt6.QtWidgets import (
@@ -51,13 +52,13 @@ from .models import (
 class CbzCoverDialog(QDialog):
     def __init__(self, image_paths, parent=None, browse_directory=""):
         super().__init__(parent)
-        self.setWindowTitle("Chọn Cover CBZ")
+        self.setWindowTitle(tr("Chọn Cover CBZ"))
         self.resize(800, 580)
         self.browse_directory = browse_directory
         self._external_item = None
 
         layout = QVBoxLayout(self)
-        browse_button = QPushButton("Browse ảnh cover...")
+        browse_button = QPushButton(tr("Browse ảnh cover..."))
         browse_button.setIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_DialogOpenButton))
         browse_button.clicked.connect(self._browse_cover)
         layout.addWidget(browse_button, alignment=Qt.AlignmentFlag.AlignLeft)
@@ -80,10 +81,10 @@ class CbzCoverDialog(QDialog):
             self.page_list.setCurrentRow(0)
 
         mode_row = QHBoxLayout()
-        mode_row.addWidget(QLabel("Kiểu xuất:"))
+        mode_row.addWidget(QLabel(tr("Kiểu xuất:")))
         self.mode_combo = QComboBox()
-        self.mode_combo.addItem("Ảnh gốc + file JSON (sửa tiếp được)", False)
-        self.mode_combo.addItem("Ảnh đã render (như Xuất ảnh, không kèm text)", True)
+        self.mode_combo.addItem(tr("Ảnh gốc + file JSON (sửa tiếp được)"), False)
+        self.mode_combo.addItem(tr("Ảnh đã render (như Xuất ảnh, không kèm text)"), True)
         mode_row.addWidget(self.mode_combo, 1)
         layout.addLayout(mode_row)
 
@@ -105,7 +106,7 @@ class CbzCoverDialog(QDialog):
 
     def _browse_cover(self):
         path, _ = QFileDialog.getOpenFileName(
-            self, "Chọn ảnh cover", self.browse_directory,
+            self, tr("Chọn ảnh cover"), self.browse_directory,
             "Images (*.jpg *.jpeg *.png *.bmp *.webp *.tif *.tiff)",
         )
         if path:
@@ -113,11 +114,11 @@ class CbzCoverDialog(QDialog):
 
     def set_external_cover(self, path):
         if load_pixmap(path).isNull():
-            QMessageBox.warning(self, "Chọn Cover CBZ", "Không đọc được ảnh cover.")
+            QMessageBox.warning(self, tr("Chọn Cover CBZ"), tr("Không đọc được ảnh cover."))
             return
         if self._external_item is not None:
             self.page_list.takeItem(self.page_list.row(self._external_item))
-        item = self._make_item(path, "Cover ngoài")
+        item = self._make_item(path, tr("Cover ngoài"))
         item.setData(Qt.ItemDataRole.UserRole, {"cover_page_index": None, "cover_image_path": path})
         self._external_item = item
         self.page_list.insertItem(0, item)
@@ -138,7 +139,7 @@ class EditBlockDialog(QDialog):
 
     def __init__(self, block, parent=None, display_lang_index=0):
         super().__init__(parent)
-        self.setWindowTitle("Thiết lập Textbox")
+        self.setWindowTitle(tr("Thiết lập Textbox"))
         self.block = copy.deepcopy(block)
         self.parent_window = parent
         self.display_lang_index = display_lang_index
@@ -175,7 +176,7 @@ class EditBlockDialog(QDialog):
             self.text_edit.setHtml(html_text)
         elif initial_text is not None:
             self.text_edit.setPlainText(initial_text)
-        label = ["Nội dung (Gốc):", "Nội dung (Dịch 1):", "Nội dung (Dịch 2):"][display_lang_index]
+        label = [tr("Nội dung (Gốc):"), tr("Nội dung (Dịch 1):"), tr("Nội dung (Dịch 2):")][display_lang_index]
         form.addRow(label, self.text_edit)
 
         self.font_combo = QFontComboBox()
@@ -186,26 +187,26 @@ class EditBlockDialog(QDialog):
         self.size_spin = QSpinBox()
         self.size_spin.setRange(1, 500)
         self.size_spin.setValue(int(block.get_font_size(display_lang_index)))
-        form.addRow("Cỡ chữ:", self.size_spin)
+        form.addRow(tr("Cỡ chữ:"), self.size_spin)
 
-        self.vertical_text_check = QCheckBox("Chữ dọc")
+        self.vertical_text_check = QCheckBox(tr("Chữ dọc"))
         self.vertical_text_check.setChecked(bool(block.get_vertical_text(display_lang_index)))
-        form.addRow("Hướng chữ:", self.vertical_text_check)
+        form.addRow(tr("Hướng chữ:"), self.vertical_text_check)
 
         font_style_layout = QHBoxLayout()
-        self.bold_check = QCheckBox("Đậm")
+        self.bold_check = QCheckBox(tr("Đậm"))
         self.bold_check.setChecked(bool(getattr(block, "font_bold", False)))
-        self.italic_check = QCheckBox("Nghiêng")
+        self.italic_check = QCheckBox(tr("Nghiêng"))
         self.italic_check.setChecked(bool(getattr(block, "font_italic", False)))
-        self.underline_check = QCheckBox("Gạch chân")
+        self.underline_check = QCheckBox(tr("Gạch chân"))
         self.underline_check.setChecked(bool(getattr(block, "font_underline", False)))
         font_style_layout.addWidget(self.bold_check)
         font_style_layout.addWidget(self.italic_check)
         font_style_layout.addWidget(self.underline_check)
-        form.addRow("Kiểu chữ:", font_style_layout)
+        form.addRow(tr("Kiểu chữ:"), font_style_layout)
 
         self.bg_combo = QComboBox()
-        self.bg_combo.addItems(["Nền Trắng", "Trong suốt", "Tùy chỉnh màu"])
+        self.bg_combo.addItems([tr("Nền Trắng"), tr("Trong suốt"), tr("Tùy chỉnh màu")])
         # Set initial index based on background settings
         if block.background_transparent:
             self.bg_combo.setCurrentIndex(1)  # Transparent
@@ -214,53 +215,53 @@ class EditBlockDialog(QDialog):
         else:
             self.bg_combo.setCurrentIndex(0)  # White
         self.bg_combo.currentIndexChanged.connect(self.on_bg_type_changed)
-        form.addRow("Nền:", self.bg_combo)
+        form.addRow(tr("Nền:"), self.bg_combo)
 
         # Background color and opacity controls
-        self.bg_color_btn = QPushButton("Chọn màu nền")
+        self.bg_color_btn = QPushButton(tr("Chọn màu nền"))
         self.bg_color_btn.clicked.connect(self.pick_bg_color)
         self.bg_opacity_spin = QSpinBox()
         self.bg_opacity_spin.setRange(0, 100)
         self.bg_opacity_spin.setValue(int(block.background_opacity * 100))
         self.bg_opacity_spin.setSuffix("%")
-        form.addRow("Màu nền:", self.bg_color_btn)
-        form.addRow("Độ trong suốt nền:", self.bg_opacity_spin)
+        form.addRow(tr("Màu nền:"), self.bg_color_btn)
+        form.addRow(tr("Độ trong suốt nền:"), self.bg_opacity_spin)
 
-        self.mask_color_btn = QPushButton("Chọn màu mask")
+        self.mask_color_btn = QPushButton(tr("Chọn màu mask"))
         self.mask_color_btn.clicked.connect(self.pick_mask_color)
         self._staged_mask_fill_color = getattr(block, "mask_fill_color", "#FFFFFF")
         self._refresh_mask_color_button()
-        form.addRow("Màu mask:", self.mask_color_btn)
+        form.addRow(tr("Màu mask:"), self.mask_color_btn)
 
         # Text Render Mode
         self.text_render_mode_combo = QComboBox()
         self.text_render_mode_combo.addItems([
-            "Luôn hiển thị (nằm trên mask)",
-            "Chỉ ngoài mask (che phần trong)",
-            "Chỉ trong mask (che phần ngoài)"
+            tr("Luôn hiển thị (nằm trên mask)"),
+            tr("Chỉ ngoài mask (che phần trong)"),
+            tr("Chỉ trong mask (che phần ngoài)")
         ])
         mode = getattr(block, "text_render_mode", 0)
         self.text_render_mode_combo.setCurrentIndex(int(mode))
-        form.addRow("Hiển thị:", self.text_render_mode_combo)
+        form.addRow(tr("Hiển thị:"), self.text_render_mode_combo)
 
         self.h_align_combo = QComboBox()
-        self.h_align_combo.addItem("Trái", "left")
-        self.h_align_combo.addItem("Giữa", "center")
-        self.h_align_combo.addItem("Phải", "right")
+        self.h_align_combo.addItem(tr("Trái"), "left")
+        self.h_align_combo.addItem(tr("Giữa"), "center")
+        self.h_align_combo.addItem(tr("Phải"), "right")
         current_h = getattr(block, "h_align", "center")
         self.h_align_combo.setCurrentIndex({"left": 0, "center": 1, "right": 2}.get(current_h, 1))
-        form.addRow("Căn ngang:", self.h_align_combo)
+        form.addRow(tr("Căn ngang:"), self.h_align_combo)
 
         self.v_align_combo = QComboBox()
-        self.v_align_combo.addItem("Trên", "top")
-        self.v_align_combo.addItem("Giữa", "center")
-        self.v_align_combo.addItem("Dưới", "bottom")
+        self.v_align_combo.addItem(tr("Trên"), "top")
+        self.v_align_combo.addItem(tr("Giữa"), "center")
+        self.v_align_combo.addItem(tr("Dưới"), "bottom")
         current_v = getattr(block, "v_align", "center")
         self.v_align_combo.setCurrentIndex({"top": 0, "center": 1, "bottom": 2}.get(current_v, 1))
-        form.addRow("Căn dọc:", self.v_align_combo)
+        form.addRow(tr("Căn dọc:"), self.v_align_combo)
 
         self.warp_type_combo = QComboBox()
-        self.warp_type_combo.addItem("Không", "none")
+        self.warp_type_combo.addItem(tr("Không"), "none")
         self.warp_type_combo.addItem("Arc", "arc")
         self.warp_type_combo.addItem("Flag", "flag")
         self.warp_type_combo.addItem("Wave", "wave")
@@ -268,25 +269,25 @@ class EditBlockDialog(QDialog):
         self.warp_type_combo.addItem("Twist", "twist")
         current_warp = getattr(block, "warp_type", "none")
         self.warp_type_combo.setCurrentIndex({"none": 0, "arc": 1, "flag": 2, "wave": 3, "bulge": 4, "twist": 5}.get(current_warp, 0))
-        form.addRow("Hiệu ứng warp:", self.warp_type_combo)
+        form.addRow(tr("Hiệu ứng warp:"), self.warp_type_combo)
 
         self.warp_amount_spin = QSpinBox()
         self.warp_amount_spin.setRange(0, 200)
         self.warp_amount_spin.setValue(int(getattr(block, "warp_amount", 0)))
         self.warp_amount_spin.setSuffix(" %")
-        form.addRow("Cường độ warp:", self.warp_amount_spin)
+        form.addRow(tr("Cường độ warp:"), self.warp_amount_spin)
 
         # Shape controls
         self.shape_combo = QComboBox()
-        self.shape_combo.addItems(["Hình chữ nhật", "Hình chữ nhật bo góc", "Hình elip"])
+        self.shape_combo.addItems([tr("Hình chữ nhật"), tr("Hình chữ nhật bo góc"), tr("Hình elip")])
         shape_index = {"rectangle": 0, "rounded_rectangle": 1, "ellipse": 2}.get(block.shape, 0)
         self.shape_combo.setCurrentIndex(shape_index)
-        form.addRow("Hình dạng:", self.shape_combo)
+        form.addRow(tr("Hình dạng:"), self.shape_combo)
 
         self.corner_radius_spin = QSpinBox()
         self.corner_radius_spin.setRange(0, 100)
         self.corner_radius_spin.setValue(block.corner_radius)
-        form.addRow("Độ bo góc:", self.corner_radius_spin)
+        form.addRow(tr("Độ bo góc:"), self.corner_radius_spin)
 
         style_group = QGroupBox("Style Presets")
         style_layout = QHBoxLayout()
@@ -299,10 +300,10 @@ class EditBlockDialog(QDialog):
         self.style_combo.addItem(self.CUSTOM_STYLE_NAME)
         self.style_combo.addItems(styles.keys())
 
-        btn_save_style = QPushButton("Lưu thành Style mới")
+        btn_save_style = QPushButton(tr("Lưu thành Style mới"))
         btn_save_style.clicked.connect(self.save_this_style)
 
-        btn_delete_style = QPushButton("Xóa Style")
+        btn_delete_style = QPushButton(tr("Xóa Style"))
         btn_delete_style.setStyleSheet("color: #e74c3c;")
         btn_delete_style.clicked.connect(self.delete_style)
 
@@ -311,18 +312,18 @@ class EditBlockDialog(QDialog):
         style_layout.addWidget(btn_delete_style)
         style_group.setLayout(style_layout)
 
-        self.btn_txt_c = QPushButton("Màu Chữ")
+        self.btn_txt_c = QPushButton(tr("Màu Chữ"))
         self.btn_txt_c.clicked.connect(lambda: self.pick("text"))
-        self.check_out = QCheckBox("Bật viền (Stroke)")
+        self.check_out = QCheckBox(tr("Bật viền (Stroke)"))
         self.check_out.setChecked(block.has_outline)
-        self.btn_out_c = QPushButton("Màu Viền")
+        self.btn_out_c = QPushButton(tr("Màu Viền"))
         self.btn_out_c.clicked.connect(lambda: self.pick("out"))
         self.spin_out = QSpinBox()
         self.spin_out.setRange(1, 50)
         self.spin_out.setValue(block.outline_thickness)
-        self.check_glow = QCheckBox("Bật Phát sáng (Glow)")
+        self.check_glow = QCheckBox(tr("Bật Phát sáng (Glow)"))
         self.check_glow.setChecked(block.has_glow)
-        self.btn_glow_c = QPushButton("Màu Glow")
+        self.btn_glow_c = QPushButton(tr("Màu Glow"))
         self.btn_glow_c.clicked.connect(lambda: self.pick("glow"))
         self.spin_glow_t = QSpinBox()
         self.spin_glow_t.setRange(1, 100)
@@ -332,16 +333,16 @@ class EditBlockDialog(QDialog):
         effect_form.addRow(self.btn_txt_c)
         effect_form.addRow(self.check_out)
         effect_form.addRow(self.btn_out_c)
-        effect_form.addRow("Độ dày viền:", self.spin_out)
+        effect_form.addRow(tr("Độ dày viền:"), self.spin_out)
         effect_form.addRow(self.check_glow)
         effect_form.addRow(self.btn_glow_c)
-        effect_form.addRow("Độ dày Glow:", self.spin_glow_t)
+        effect_form.addRow(tr("Độ dày Glow:"), self.spin_glow_t)
 
         form.addRow(style_group)
         form.addRow(effect_form)
 
         btns = QHBoxLayout()
-        ok = QPushButton("Áp dụng")
+        ok = QPushButton(tr("Áp dụng"))
         ok.clicked.connect(self.accept)
         btns.addWidget(ok)
 
@@ -370,8 +371,8 @@ class EditBlockDialog(QDialog):
 
         name, ok = QInputDialog.getText(
             self,
-            "Lưu Style",
-            "Nhập tên Style (Trùng tên sẽ lưu đè):",
+            tr("Lưu Style"),
+            tr("Nhập tên Style (Trùng tên sẽ lưu đè):"),
             QLineEdit.EchoMode.Normal,
             current_name,
         )
@@ -390,7 +391,7 @@ class EditBlockDialog(QDialog):
         self.style_combo.setCurrentText(name)
         self.style_combo.blockSignals(False)
         if hasattr(self.parent_window, "show_toast"):
-            self.parent_window.show_toast(f"✨ Đã lưu style: {name}")
+            self.parent_window.show_toast(tr("✨ Đã lưu style: {0}").format(name))
 
     def delete_style(self):
         if not hasattr(self.parent_window, "settings"):
@@ -400,8 +401,8 @@ class EditBlockDialog(QDialog):
             return
         confirm = QMessageBox.question(
             self,
-            "Xác nhận",
-            f"Bạn có chắc muốn xóa style '{name}' không?",
+            tr("Xác nhận"),
+            tr("Bạn có chắc muốn xóa style '{0}' không?").format(name),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if confirm != QMessageBox.StandardButton.Yes:
@@ -416,7 +417,7 @@ class EditBlockDialog(QDialog):
         self.style_combo.setCurrentText(self.CUSTOM_STYLE_NAME)
         self.style_combo.blockSignals(False)
         if hasattr(self.parent_window, "show_toast"):
-            self.parent_window.show_toast(f"🗑️ Đã xóa style: {name}", "#e67e22")
+            self.parent_window.show_toast(tr("🗑️ Đã xóa style: {0}").format(name), "#e67e22")
 
     def _control_style_data(self):
         bg_index = self.bg_combo.currentIndex()
@@ -553,10 +554,10 @@ class EditBlockDialog(QDialog):
 
     def _refresh_style_color_buttons(self):
         colors = (
-            (self.btn_txt_c, "Màu Chữ", self.block.text_color),
-            (self.btn_out_c, "Màu Viền", self.block.outline_color),
-            (self.btn_glow_c, "Màu Glow", self.block.glow_color),
-            (self.bg_color_btn, "Màu nền", self.block.background_color),
+            (self.btn_txt_c, tr("Màu Chữ"), self.block.text_color),
+            (self.btn_out_c, tr("Màu Viền"), self.block.outline_color),
+            (self.btn_glow_c, tr("Màu Glow"), self.block.glow_color),
+            (self.bg_color_btn, tr("Màu nền"), self.block.background_color),
         )
         for button, label, color in colors:
             color = QColor(color)
@@ -672,7 +673,7 @@ class EditBlockDialog(QDialog):
         color = QColorDialog.getColor(
             current,
             self,
-            "Chọn màu mask (Alpha 0 = transparent)",
+            tr("Chọn màu mask (Alpha 0 = transparent)"),
             QColorDialog.ColorDialogOption.ShowAlphaChannel,
         )
         if color.isValid():
@@ -725,6 +726,7 @@ class EditBlockDialog(QDialog):
             "left": Qt.AlignmentFlag.AlignLeft,
             "center": Qt.AlignmentFlag.AlignCenter,
             "right": Qt.AlignmentFlag.AlignRight,
+            "justify": Qt.AlignmentFlag.AlignJustify,
         }.get(self.h_align_combo.currentData(), Qt.AlignmentFlag.AlignCenter))
         cursor.mergeBlockFormat(block_format)
         self.text_edit.document().setDefaultFont(
@@ -796,22 +798,21 @@ class SplitTextBoxDialog(QDialog):
     """Choose how one text box is cut into two that keep sharing the same mask."""
 
     SIDES = (
-        ("Cắt dọc - phần đầu ở bên phải", "vertical", "right"),
-        ("Cắt dọc - phần đầu ở bên trái", "vertical", "left"),
-        ("Cắt ngang - phần đầu ở trên", "horizontal", "top"),
-        ("Cắt ngang - phần đầu ở dưới", "horizontal", "bottom"),
+        (tr("Cắt dọc - phần đầu ở bên phải"), "vertical", "right"),
+        (tr("Cắt dọc - phần đầu ở bên trái"), "vertical", "left"),
+        (tr("Cắt ngang - phần đầu ở trên"), "horizontal", "top"),
+        (tr("Cắt ngang - phần đầu ở dưới"), "horizontal", "bottom"),
     )
 
     def __init__(self, block, parent=None, read_right_to_left=True):
         super().__init__(parent)
-        self.setWindowTitle("Tách textbox")
+        self.setWindowTitle(tr("Tách textbox"))
         self.resize(640, 600)
         self.editors = {}
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            "Click vào nơi cần cắt trong từng cột văn bản. Chữ tô vàng sẽ chuyển sang "
-            "textbox mới; hai textbox vẫn dùng chung một mask."
+            tr("Click vào nơi cần cắt trong từng cột văn bản. Chữ tô vàng sẽ chuyển sang textbox mới; hai textbox vẫn dùng chung một mask.")
         ))
 
         form = QFormLayout()
@@ -823,12 +824,12 @@ class SplitTextBoxDialog(QDialog):
         self.side_combo.setCurrentIndex(
             next(i for i, (_, o, s) in enumerate(self.SIDES) if (o, s) == default_side)
         )
-        form.addRow("Chia vùng:", self.side_combo)
+        form.addRow(tr("Chia vùng:"), self.side_combo)
         self.ratio_spin = QSpinBox()
         self.ratio_spin.setRange(5, 95)
         self.ratio_spin.setValue(50)
         self.ratio_spin.setSuffix(" %")
-        form.addRow("Phần đầu chiếm:", self.ratio_spin)
+        form.addRow(tr("Phần đầu chiếm:"), self.ratio_spin)
         layout.addLayout(form)
 
         for slot in range(3):
@@ -850,8 +851,8 @@ class SplitTextBoxDialog(QDialog):
             self._highlight_tail(editor)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Tách")
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Hủy")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Tách"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Hủy"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -900,8 +901,8 @@ class SplitTextBoxDialog(QDialog):
             for info in slots.values()
         ):
             QMessageBox.information(
-                self, "Tách textbox",
-                "Hãy click vào giữa văn bản để mỗi textbox có ít nhất một phần chữ.",
+                self, tr("Tách textbox"),
+                tr("Hãy click vào giữa văn bản để mỗi textbox có ít nhất một phần chữ."),
             )
             return
         super().accept()
@@ -910,75 +911,75 @@ class SplitTextBoxDialog(QDialog):
 class ShortcutsDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Phím Tắt (Keyboard Shortcuts)")
+        self.setWindowTitle(tr("Phím Tắt (Keyboard Shortcuts)"))
         self.setModal(True)
         self.resize(600, 400)
 
         layout = QVBoxLayout(self)
 
         # Title
-        title = QLabel("Danh sách phím tắt")
+        title = QLabel(tr("Danh sách phím tắt"))
         title.setStyleSheet("font-size: 16px; font-weight: bold; margin-bottom: 10px;")
         layout.addWidget(title)
 
         # Table
         self.table = QTableWidget()
         self.table.setColumnCount(2)
-        self.table.setHorizontalHeaderLabels(["Phím tắt", "Chức năng"])
+        self.table.setHorizontalHeaderLabels([tr("Phím tắt"), tr("Chức năng")])
         self.table.horizontalHeader().setStretchLastSection(True)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
 
         # Add shortcuts
         shortcuts = [
-            ("--- Tệp & Project ---", ""),
-            ("Ctrl + O", "Mở ảnh mới"),
-            ("Ctrl + Shift + O", "Nhập text từ file .mgt/.json"),
-            ("Ctrl + P", "In hoặc xuất PDF vector"),
-            ("Ctrl + S", "Lưu project (.mgt)"),
-            ("Ctrl + Shift + S", "Xuất project tổng hợp (JSON + TXT)"),
-            ("--- Chỉnh sửa ---", ""),
-            ("Ctrl + Z", "Hoàn tác (Undo)"),
-            ("Ctrl + Y", "Làm lại (Redo)"),
-            ("Ctrl + A", "Chọn tất cả text boxes"),
-            ("Ctrl + 1…9, 0", "Áp dụng style chữ đã gán phím (gán trong thư viện style, chuột phải > Chỉnh sửa)"),
-            ("Ctrl + C / Ctrl + V", "Copy / dán textbox, mask đang chọn (lệch xuống phải một chút; theo phạm vi Di chuyển)"),
-            ("Ctrl + kéo thả", "Nhân bản textbox, mask đang chọn tại vị trí thả chuột"),
-            ("Ctrl + F", "Tìm kiếm văn bản"),
-            ("Ctrl + H", "Tìm và thay thế văn bản"),
-            ("G", "Gộp (merge) các text boxes đang chọn"),
-            ("Shift + G", "Tách text box đang chọn thành hai (dùng chung mask)"),
-            ("Delete", "Xóa các text boxes đang chọn"),
-            ("← ↑ → ↓", "Di chuyển text box đang chọn từng 1px"),
-            ("[", "Giảm cỡ chữ của text boxes đang chọn"),
-            ("]", "Tăng cỡ chữ của text boxes đang chọn"),
-            ("--- Hiển thị ---", ""),
-            ("Ctrl + Shift + 0", "Hiển thị văn bản Gốc"),
-            ("Ctrl + Shift + 1", "Hiển thị Dịch 1"),
-            ("Ctrl + Shift + 2", "Hiển thị Dịch 2"),
-            ("T", "Bật/Tắt hiển thị Text Box"),
+            (tr("--- Tệp & Project ---"), ""),
+            ("Ctrl + O", tr("Mở ảnh mới")),
+            ("Ctrl + Shift + O", tr("Nhập text từ file .mgt/.json")),
+            ("Ctrl + P", tr("In hoặc xuất PDF vector")),
+            ("Ctrl + S", tr("Lưu project (.mgt)")),
+            ("Ctrl + Shift + S", tr("Xuất project tổng hợp (JSON + TXT)")),
+            (tr("--- Chỉnh sửa ---"), ""),
+            ("Ctrl + Z", tr("Hoàn tác (Undo)")),
+            ("Ctrl + Y", tr("Làm lại (Redo)")),
+            ("Ctrl + A", tr("Chọn tất cả text boxes")),
+            ("Ctrl + 1…9, 0", tr("Áp dụng style chữ đã gán phím (gán trong thư viện style, chuột phải > Chỉnh sửa)")),
+            ("Ctrl + C / Ctrl + V", tr("Copy / dán textbox, mask đang chọn (lệch xuống phải một chút; theo phạm vi Di chuyển)")),
+            (tr("Ctrl + kéo thả"), tr("Nhân bản textbox, mask đang chọn tại vị trí thả chuột")),
+            ("Ctrl + F", tr("Tìm kiếm văn bản")),
+            ("Ctrl + H", tr("Tìm và thay thế văn bản")),
+            ("G", tr("Gộp (merge) các text boxes đang chọn")),
+            ("Shift + G", tr("Tách text box đang chọn thành hai (dùng chung mask)")),
+            ("Delete", tr("Xóa các text boxes đang chọn")),
+            ("← ↑ → ↓", tr("Di chuyển text box đang chọn từng 1px")),
+            ("[", tr("Giảm cỡ chữ của text boxes đang chọn")),
+            ("]", tr("Tăng cỡ chữ của text boxes đang chọn")),
+            (tr("--- Hiển thị ---"), ""),
+            ("Ctrl + Shift + 0", tr("Hiển thị văn bản Gốc")),
+            ("Ctrl + Shift + 1", tr("Hiển thị Dịch 1")),
+            ("Ctrl + Shift + 2", tr("Hiển thị Dịch 2")),
+            ("T", tr("Bật/Tắt hiển thị Text Box")),
             ("Ctrl + Wheel", "Zoom in/out"),
-            ("--- Điều hướng trang ---", ""),
-            ("PageUp", "Chuyển sang ảnh trước"),
-            ("PageDown", "Chuyển sang ảnh sau"),
-            ("Ctrl + PageUp", "Đẩy dữ liệu toàn bộ trang lùi về"),
-            ("Ctrl + PageDown", "Đẩy dữ liệu toàn bộ trang tiến lên"),
-            ("Ctrl + Shift + PageUp", "Đẩy dữ liệu từ trang hiện tại lùi về"),
-            ("Ctrl + Shift + PageDown", "Đẩy dữ liệu từ trang hiện tại tiến lên"),
-            ("--- OCR Thủ công ---", ""),
-            ("Ctrl + M", "Bật/Tắt chế độ chọn vùng OCR thủ công"),
-            ("M (giữ)", "Tạm thời bật OCR thủ công; nhả M để tắt"),
+            (tr("--- Điều hướng trang ---"), ""),
+            ("PageUp", tr("Chuyển sang ảnh trước")),
+            ("PageDown", tr("Chuyển sang ảnh sau")),
+            ("Ctrl + PageUp", tr("Đẩy dữ liệu toàn bộ trang lùi về")),
+            ("Ctrl + PageDown", tr("Đẩy dữ liệu toàn bộ trang tiến lên")),
+            ("Ctrl + Shift + PageUp", tr("Đẩy dữ liệu từ trang hiện tại lùi về")),
+            ("Ctrl + Shift + PageDown", tr("Đẩy dữ liệu từ trang hiện tại tiến lên")),
+            (tr("--- OCR Thủ công ---"), ""),
+            ("Ctrl + M", tr("Bật/Tắt chế độ chọn vùng OCR thủ công")),
+            (tr("M (giữ)"), tr("Tạm thời bật OCR thủ công; nhả M để tắt")),
             ("--- Perspective Warp ---", ""),
-            ("Ctrl + T", "Bật/Tắt Perspective Warp cho text box đang chọn"),
-            ("--- Sửa Mask ---", ""),
-            ("E", "Bật/Tắt chế độ sửa Mask"),
-            ("X", "Đổi chế độ Vẽ ↔ Tẩy (trong chế độ sửa Mask)"),
-            ("Enter", "Áp dụng & thoát chế độ sửa Mask"),
-            ("Scroll (mask mode)", "Thay đổi cỡ brush"),
-            ("--- Chuột ---", ""),
-            ("Double-click", "Mở dialog chỉnh sửa text box"),
-            ("RMB (mask mode)", "Tẩy mask tại vị trí chuột"),
-            ("Right-click (canvas)", "Menu ngữ cảnh: Bring to Front / Send to Back"),
+            ("Ctrl + T", tr("Bật/Tắt Perspective Warp cho text box đang chọn")),
+            (tr("--- Sửa Mask ---"), ""),
+            ("E", tr("Bật/Tắt chế độ sửa Mask")),
+            ("X", tr("Đổi chế độ Vẽ ↔ Tẩy (trong chế độ sửa Mask)")),
+            ("Enter", tr("Áp dụng & thoát chế độ sửa Mask")),
+            ("Scroll (mask mode)", tr("Thay đổi cỡ brush")),
+            (tr("--- Chuột ---"), ""),
+            ("Double-click", tr("Mở dialog chỉnh sửa text box")),
+            ("RMB (mask mode)", tr("Tẩy mask tại vị trí chuột")),
+            ("Right-click (canvas)", tr("Menu ngữ cảnh: Bring to Front / Send to Back")),
         ]
 
         self.table.setRowCount(len(shortcuts))
@@ -989,7 +990,7 @@ class ShortcutsDialog(QDialog):
         layout.addWidget(self.table)
 
         # Close button
-        close_btn = QPushButton("Đóng")
+        close_btn = QPushButton(tr("Đóng"))
         close_btn.clicked.connect(self.accept)
         layout.addWidget(close_btn, alignment=Qt.AlignmentFlag.AlignCenter)
 
@@ -998,28 +999,28 @@ class FindReplaceDialog(QDialog):
     def __init__(self, app, replace_mode=False):
         super().__init__(app)
         self.app = app
-        self.setWindowTitle("Tìm và Thay thế")
+        self.setWindowTitle(tr("Tìm và Thay thế"))
         self.setModal(False)
         self.resize(620, 320)
 
         root = QVBoxLayout(self)
 
         form_grid = QGridLayout()
-        form_grid.addWidget(QLabel("Tìm:"), 0, 0)
+        form_grid.addWidget(QLabel(tr("Tìm:")), 0, 0)
         self.find_edit = QLineEdit()
-        self.find_edit.setPlaceholderText("Nhập từ/cụm từ hoặc regex")
+        self.find_edit.setPlaceholderText(tr("Nhập từ/cụm từ hoặc regex"))
         form_grid.addWidget(self.find_edit, 0, 1)
 
-        form_grid.addWidget(QLabel("Thay bằng:"), 1, 0)
+        form_grid.addWidget(QLabel(tr("Thay bằng:")), 1, 0)
         self.replace_edit = QLineEdit()
         form_grid.addWidget(self.replace_edit, 1, 1)
         root.addLayout(form_grid)
 
         row_opts = QHBoxLayout()
-        self.opt_case = QCheckBox("Phân biệt hoa thường")
-        self.opt_word = QCheckBox("Nguyên từ")
+        self.opt_case = QCheckBox(tr("Phân biệt hoa thường"))
+        self.opt_word = QCheckBox(tr("Nguyên từ"))
         self.opt_regex = QCheckBox("Regex")
-        self.opt_wrap = QCheckBox("Lặp vòng")
+        self.opt_wrap = QCheckBox(tr("Lặp vòng"))
         self.opt_wrap.setChecked(True)
         row_opts.addWidget(self.opt_case)
         row_opts.addWidget(self.opt_word)
@@ -1029,22 +1030,22 @@ class FindReplaceDialog(QDialog):
         root.addLayout(row_opts)
 
         row_scope = QHBoxLayout()
-        row_scope.addWidget(QLabel("Phạm vi:"))
+        row_scope.addWidget(QLabel(tr("Phạm vi:")))
         self.scope_combo = QComboBox()
-        self.scope_combo.addItems(["Trang hiện tại", "Tất cả trang"])
+        self.scope_combo.addItems([tr("Trang hiện tại"), tr("Tất cả trang")])
         row_scope.addWidget(self.scope_combo)
 
-        row_scope.addWidget(QLabel("Tìm trong:"))
+        row_scope.addWidget(QLabel(tr("Tìm trong:")))
         self.field_combo = QComboBox()
-        self.field_combo.addItems(["Tất cả", "Gốc", "Dịch 1", "Dịch 2"])
+        self.field_combo.addItems([tr("Tất cả"), tr("Gốc"), tr("Dịch 1"), tr("Dịch 2")])
         row_scope.addWidget(self.field_combo)
         row_scope.addStretch()
         root.addLayout(row_scope)
 
         row_btn_1 = QHBoxLayout()
-        self.btn_find_next = QPushButton("Tìm tiếp")
-        self.btn_find_prev = QPushButton("Tìm trước")
-        self.btn_count = QPushButton("Đếm kết quả")
+        self.btn_find_next = QPushButton(tr("Tìm tiếp"))
+        self.btn_find_prev = QPushButton(tr("Tìm trước"))
+        self.btn_count = QPushButton(tr("Đếm kết quả"))
         row_btn_1.addWidget(self.btn_find_next)
         row_btn_1.addWidget(self.btn_find_prev)
         row_btn_1.addWidget(self.btn_count)
@@ -1052,10 +1053,10 @@ class FindReplaceDialog(QDialog):
         root.addLayout(row_btn_1)
 
         row_btn_2 = QHBoxLayout()
-        self.btn_replace = QPushButton("Thay thế")
-        self.btn_replace_find = QPushButton("Thay & tìm tiếp")
-        self.btn_replace_all = QPushButton("Thay tất cả")
-        self.btn_close = QPushButton("Đóng")
+        self.btn_replace = QPushButton(tr("Thay thế"))
+        self.btn_replace_find = QPushButton(tr("Thay & tìm tiếp"))
+        self.btn_replace_all = QPushButton(tr("Thay tất cả"))
+        self.btn_close = QPushButton(tr("Đóng"))
         row_btn_2.addWidget(self.btn_replace)
         row_btn_2.addWidget(self.btn_replace_find)
         row_btn_2.addWidget(self.btn_replace_all)
@@ -1063,7 +1064,7 @@ class FindReplaceDialog(QDialog):
         row_btn_2.addWidget(self.btn_close)
         root.addLayout(row_btn_2)
 
-        self.status_label = QLabel("Sẵn sàng")
+        self.status_label = QLabel(tr("Sẵn sàng"))
         self.status_label.setStyleSheet("color: #dcdcdc;")
         root.addWidget(self.status_label)
 
@@ -1097,7 +1098,7 @@ class FindReplaceDialog(QDialog):
             "use_regex": self.opt_regex.isChecked(),
             "wrap": self.opt_wrap.isChecked(),
             "all_pages": self.scope_combo.currentIndex() == 1,
-            "field": self.field_combo.currentText(),
+            "field": untr(self.field_combo.currentText()),
         }
 
     def set_status(self, text, color="#dcdcdc"):
@@ -1110,17 +1111,17 @@ from PyQt6.QtWidgets import QDialog, QVBoxLayout, QHBoxLayout, QComboBox, QLabel
 class ReplaceFontDialog(QDialog):
     def __init__(self, used_fonts, available_fonts, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Thay thế Font hệ thống")
+        self.setWindowTitle(tr("Thay thế Font hệ thống"))
         layout = QVBoxLayout(self)
 
         # Font nguồn (chỉ những font đang dùng trong project)
-        layout.addWidget(QLabel("Font nguồn (đang sử dụng):"))
+        layout.addWidget(QLabel(tr("Font nguồn (đang sử dụng):")))
         self.combo_source = QComboBox()
         self.combo_source.addItems(used_fonts)
         layout.addWidget(self.combo_source)
 
         # Font đích (toàn bộ font máy tính)
-        layout.addWidget(QLabel("Font đích (thay thế thành):"))
+        layout.addWidget(QLabel(tr("Font đích (thay thế thành):")))
         self.combo_target = QComboBox()
         self.combo_target.addItems(available_fonts)
         # Kết nối sự kiện thay đổi font để preview
@@ -1128,7 +1129,7 @@ class ReplaceFontDialog(QDialog):
         layout.addWidget(self.combo_target)
 
         # Vùng Preview
-        layout.addWidget(QLabel("Xem trước (Preview):"))
+        layout.addWidget(QLabel(tr("Xem trước (Preview):")))
         self.preview_label = QLabel("Manga OCR Text Preview 123!")
         self.preview_label.setStyleSheet("border: 1px solid #555; padding: 10px; background: white; color: black;")
         self.preview_label.setFixedHeight(60)
@@ -1137,7 +1138,7 @@ class ReplaceFontDialog(QDialog):
 
         # Nút xác nhận
         btn_layout = QHBoxLayout()
-        self.btn_ok = QPushButton("Thay thế")
+        self.btn_ok = QPushButton(tr("Thay thế"))
         self.btn_ok.clicked.connect(self.accept)
         btn_layout.addWidget(self.btn_ok)
         layout.addLayout(btn_layout)
@@ -1203,10 +1204,10 @@ class ReplaceFontDialog(QDialog):
     def accept(self):
         vals = self.values()
         if not vals["source_font"] or not vals["target_font"]:
-            QMessageBox.warning(self, "Thiếu thông tin", "Vui lòng chọn font nguồn và font đích.")
+            QMessageBox.warning(self, tr("Thiếu thông tin"), tr("Vui lòng chọn font nguồn và font đích."))
             return
         if vals["source_font"] == vals["target_font"]:
-            QMessageBox.information(self, "Không thay đổi", "Font nguồn và font đích đang giống nhau.")
+            QMessageBox.information(self, tr("Không thay đổi"), tr("Font nguồn và font đích đang giống nhau."))
             return
         super().accept()
 
@@ -1223,17 +1224,17 @@ class ReplaceStyleDialog(QDialog):
 
         self.source_combo = QComboBox()
         self.source_combo.addItems(style_names)
-        form.addRow("Style nguồn:", self.source_combo)
+        form.addRow(tr("Style nguồn:"), self.source_combo)
 
         self.target_combo = QComboBox()
         self.target_combo.addItems(style_names)
-        form.addRow("Style đích:", self.target_combo)
+        form.addRow(tr("Style đích:"), self.target_combo)
 
         self.scope_combo = QComboBox()
-        self.scope_combo.addItems(["Trang hiện tại", "Tất cả trang"])
-        form.addRow("Phạm vi:", self.scope_combo)
+        self.scope_combo.addItems([tr("Trang hiện tại"), tr("Tất cả trang")])
+        form.addRow(tr("Phạm vi:"), self.scope_combo)
 
-        self.info_label = QLabel("Chỉ thay các block đang khớp style nguồn (font/cỡ/shape/outline/glow).")
+        self.info_label = QLabel(tr("Chỉ thay các block đang khớp style nguồn (font/cỡ/shape/outline/glow)."))
         self.info_label.setStyleSheet("color: #9b9b9b;")
 
         layout.addLayout(form)
@@ -1257,34 +1258,32 @@ class ReplaceStyleDialog(QDialog):
     def accept(self):
         vals = self.values()
         if not vals["source_style"] or not vals["target_style"]:
-            QMessageBox.warning(self, "Thiếu thông tin", "Vui lòng chọn style nguồn và style đích.")
+            QMessageBox.warning(self, tr("Thiếu thông tin"), tr("Vui lòng chọn style nguồn và style đích."))
             return
         if vals["source_style"] == vals["target_style"]:
-            QMessageBox.information(self, "Không thay đổi", "Style nguồn và style đích đang giống nhau.")
+            QMessageBox.information(self, tr("Không thay đổi"), tr("Style nguồn và style đích đang giống nhau."))
             return
         super().accept()
 
 
 class PdfTextImportDialog(QDialog):
-    HEADERS = ["Nhập", "Trang", "Text từ PDF", "Textbox đích", "Nội dung hiện tại", "Ghép"]
+    HEADERS = [tr("Nhập"), "Trang", tr("Text từ PDF"), tr("Textbox đích"), tr("Nội dung hiện tại"), tr("Ghép")]
 
     def __init__(self, records, page_blocks, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Import text từ PDF")
+        self.setWindowTitle(tr("Import text từ PDF"))
         self.resize(1180, 700)
         self.records = records
         self.page_blocks = page_blocks
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            "Kiểm tra từng vùng text PDF. Dòng mơ hồ hoặc lệch tỉ lệ không được chọn sẵn; "
-            "hãy chọn textbox đích và đánh dấu nếu muốn áp dụng. "
-            "Vùng chưa có textbox sẽ được tạo textbox mới (không mask)."
+            tr("Kiểm tra từng vùng text PDF. Dòng mơ hồ hoặc lệch tỉ lệ không được chọn sẵn; hãy chọn textbox đích và đánh dấu nếu muốn áp dụng. Vùng chưa có textbox sẽ được tạo textbox mới (không mask).")
         ))
         slot_row = QHBoxLayout()
-        slot_row.addWidget(QLabel("Ghi vào cột:"))
+        slot_row.addWidget(QLabel(tr("Ghi vào cột:")))
         self.slot_combo = QComboBox()
-        self.slot_combo.addItems(["Văn bản gốc", "Dịch 1", "Dịch 2"])
+        self.slot_combo.addItems([tr("Văn bản gốc"), tr("Dịch 1"), tr("Dịch 2")])
         self.slot_combo.setCurrentIndex(1)
         self.slot_combo.currentIndexChanged.connect(self._refresh_before_text)
         slot_row.addWidget(self.slot_combo)
@@ -1316,8 +1315,8 @@ class PdfTextImportDialog(QDialog):
 
             page_blocks = self.page_blocks[record["page_index"]]
             target_combo = QComboBox()
-            target_combo.addItem("— Không ghép —", None)
-            target_combo.addItem("+ Tạo textbox mới (không mask)", NEW_TEXTBOX)
+            target_combo.addItem(tr("— Không ghép —"), None)
+            target_combo.addItem(tr("+ Tạo textbox mới (không mask)"), NEW_TEXTBOX)
             for block_index, block in enumerate(page_blocks):
                 block_id = getattr(block, "textbox_id", "") or f"#{block_index + 1}"
                 preview = (block.text or "").replace("\n", " ")[:48]
@@ -1332,7 +1331,7 @@ class PdfTextImportDialog(QDialog):
             self.table.setCellWidget(row, 3, target_combo)
             self._set_text(row, 4, self._current_target_text(row))
             status_item = QTableWidgetItem(record["status"])
-            if record["status"] != "Khớp":
+            if untr(record["status"]) != "Khớp":
                 status_item.setForeground(QColor("#e6a23c"))
             self.table.setItem(row, 5, status_item)
             self.table.setRowHeight(row, 64)
@@ -1342,8 +1341,8 @@ class PdfTextImportDialog(QDialog):
             QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel,
             parent=self,
         )
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("Áp dụng các dòng đã chọn")
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("Hủy")
+        buttons.button(QDialogButtonBox.StandardButton.Ok).setText(tr("Áp dụng các dòng đã chọn"))
+        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText(tr("Hủy"))
         buttons.accepted.connect(self.accept)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
@@ -1384,7 +1383,7 @@ class PdfTextImportDialog(QDialog):
     def accept(self):
         values = self.values()
         if not any(row["use"] and row["target_index"] is not None for row in values["rows"]):
-            QMessageBox.information(self, "Import text PDF", "Hãy chọn ít nhất một dòng và textbox đích.")
+            QMessageBox.information(self, "Import text PDF", tr("Hãy chọn ít nhất một dòng và textbox đích."))
             return
         super().accept()
 

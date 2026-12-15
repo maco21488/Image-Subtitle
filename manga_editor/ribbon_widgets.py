@@ -1,4 +1,5 @@
 """Reusable building blocks for the Excel-style ribbon and side panel."""
+from .i18n import tr
 from PyQt6.QtCore import Qt, QSize, pyqtSignal
 from PyQt6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QSizePolicy, QSlider, QSpinBox, QToolButton, QVBoxLayout, QWidget,
@@ -205,7 +206,7 @@ class CollapsibleSection(QWidget):
         self._header.setCheckable(True)
         self._header.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextBesideIcon)
         self._header.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self._header.setToolTip("Nhấn để mở rộng hoặc thu gọn")
+        self._header.setToolTip(tr("Nhấn để mở rộng hoặc thu gọn"))
         self._content = content
         content.setContentsMargins(10, 6, 10, 8)
         outer.addWidget(self._header)

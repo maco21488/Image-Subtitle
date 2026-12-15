@@ -1,5 +1,6 @@
 """Review dialog for AI proofreading suggestions before committing them."""
 
+from .i18n import tr
 import math
 import time
 
@@ -43,27 +44,27 @@ class _PacedReviewMixin:
             rpm = self._read_int(settings.value("review_rpm", DEFAULT_RPM), DEFAULT_RPM)
             batch = self._read_int(settings.value(self.BATCH_SETTING, batch), batch)
         row = QHBoxLayout()
-        row.addWidget(QLabel("Giới hạn API:"))
+        row.addWidget(QLabel(tr("Giới hạn API:")))
         self.rpm_spin = QSpinBox()
         self.rpm_spin.setRange(0, 1000)
-        self.rpm_spin.setSpecialValueText("Không giới hạn")
-        self.rpm_spin.setSuffix(" request/phút")
+        self.rpm_spin.setSpecialValueText(tr("Không giới hạn"))
+        self.rpm_spin.setSuffix(tr(" request/phút"))
         self.rpm_spin.setValue(max(0, rpm))
-        self.rpm_spin.setToolTip("Số request/phút tối đa của API key (Gemini free thường là 5-15).")
+        self.rpm_spin.setToolTip(tr("Số request/phút tối đa của API key (Gemini free thường là 5-15)."))
         row.addWidget(self.rpm_spin)
-        row.addWidget(QLabel("Gộp"))
+        row.addWidget(QLabel(tr("Gộp")))
         self.batch_spin = QSpinBox()
         self.batch_spin.setRange(1, 1_000_000)
         self.batch_spin.setSuffix(" box/request")
         self.batch_spin.setValue(max(1, batch))
-        self.batch_spin.setToolTip("Gộp nhiều box vào một request để dùng ít request hơn. Không giới hạn số box.")
+        self.batch_spin.setToolTip(tr("Gộp nhiều box vào một request để dùng ít request hơn. Không giới hạn số box."))
         row.addWidget(self.batch_spin)
         self.request_estimate_label = QLabel()
         row.addWidget(self.request_estimate_label)
         self.batch_spin.valueChanged.connect(self._update_request_estimate)
         self._update_request_estimate()
-        self.auto_apply_check = QCheckBox("Tự động áp dụng khi AI soát xong")
-        self.auto_apply_check.setToolTip("Áp dụng ngay các dòng đang được chọn khi phân tích hoàn tất không lỗi.")
+        self.auto_apply_check = QCheckBox(tr("Tự động áp dụng khi AI soát xong"))
+        self.auto_apply_check.setToolTip(tr("Áp dụng ngay các dòng đang được chọn khi phân tích hoàn tất không lỗi."))
         if settings is not None:
             self.auto_apply_check.setChecked(str(settings.value("review_auto_apply", False)).lower() in ("true", "1"))
         self.auto_apply_check.toggled.connect(self._save_auto_apply)
@@ -80,7 +81,7 @@ class _PacedReviewMixin:
         if not self.auto_apply_check.isChecked() or run.error is not None or run.stopped:
             return False
         if not self.values():
-            self.status_label.setText(self.status_label.text() + " Không có dòng nào để tự áp dụng.")
+            self.status_label.setText(self.status_label.text() + tr(" Không có dòng nào để tự áp dụng."))
             return False
         self.accept()
         return True
@@ -110,16 +111,16 @@ class _PacedReviewMixin:
             button.setAutoDefault(False)
 
     def _build_stop_button(self):
-        self.stop_btn = QPushButton("Dừng")
+        self.stop_btn = QPushButton(tr("Dừng"))
         self.stop_btn.setEnabled(False)
-        self.stop_btn.setToolTip("Dừng sau request hiện tại và giữ lại kết quả đã có.")
+        self.stop_btn.setToolTip(tr("Dừng sau request hiện tại và giữ lại kết quả đã có."))
         self.stop_btn.clicked.connect(self._request_stop)
         return self.stop_btn
 
     def _request_stop(self):
         self._stop_requested = True
         self.stop_btn.setEnabled(False)
-        self.status_label.setText("Đang dừng...")
+        self.status_label.setText(tr("Đang dừng..."))
 
     def _save_pacing(self):
         if self._pacing_settings is not None:
@@ -173,7 +174,7 @@ class _PacedReviewMixin:
 class ProofreadingDialog(_PacedReviewMixin, QDialog):
     BATCH_SETTING = "review_batch_proofread"
     DEFAULT_BATCH = 12
-    HEADERS = ["Dùng", "#", "Gốc OCR", "Dịch 1", "Dịch 2", "AI sửa Gốc", "AI đề xuất bản dịch", "Ghi chú"]
+    HEADERS = [tr("Dùng"), "#", tr("Gốc OCR"), tr("Dịch 1"), tr("Dịch 2"), tr("AI sửa Gốc"), tr("AI đề xuất bản dịch"), tr("Ghi chú")]
 
     def __init__(
         self,
@@ -192,7 +193,7 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
     ):
         super().__init__(parent)
         self._init_pacing(settings)
-        self.setWindowTitle("AI Proofreading - Soát OCR & Bản Dịch")
+        self.setWindowTitle(tr("AI Proofreading - Soát OCR & Bản Dịch"))
         self.resize(1250, 680)
         self.all_records = list(records)
         self.records = []
@@ -207,15 +208,14 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
         has_translation_2 = any(record.get("translation_2", "").strip() for record in self.all_records)
         available_labels = []
         if has_translation_1:
-            available_labels.append("Dịch 1")
+            available_labels.append(tr("Dịch 1"))
         if has_translation_2:
-            available_labels.append("Dịch 2")
-        available_text = " và ".join(available_labels) if available_labels else "chưa có bản dịch"
+            available_labels.append(tr("Dịch 2"))
+        available_text = " và ".join(available_labels) if available_labels else tr("chưa có bản dịch")
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            f"Đối chiếu OCR gốc với {available_text} ({source_language} → {target_language}). "
-            "Chỉ những dòng được chọn mới được áp dụng."
+            tr("Đối chiếu OCR gốc với {0} ({1} → {2}). Chỉ những dòng được chọn mới được áp dụng.").format(available_text, source_language, target_language)
         ))
 
         provider_row = QHBoxLayout()
@@ -240,19 +240,19 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
         self.range_label = QLabel()
         if self.page_count > 1:
             range_row = QHBoxLayout()
-            range_row.addWidget(QLabel("Soát từ trang"))
+            range_row.addWidget(QLabel(tr("Soát từ trang")))
             for spin in (self.from_spin, self.to_spin):
                 spin.setRange(1, self.page_count)
                 spin.setValue(initial_page)
                 # Commit typed numbers on Enter/focus-out so "20" isn't read as "2" first.
                 spin.setKeyboardTracking(False)
             range_row.addWidget(self.from_spin)
-            range_row.addWidget(QLabel("đến trang"))
+            range_row.addWidget(QLabel(tr("đến trang")))
             range_row.addWidget(self.to_spin)
-            range_row.addWidget(QLabel(f"(tổng {self.page_count} trang)"))
-            current_btn = QPushButton("Trang đang xem")
+            range_row.addWidget(QLabel(tr("(tổng {0} trang)").format(self.page_count)))
+            current_btn = QPushButton(tr("Trang đang xem"))
             current_btn.clicked.connect(lambda: self._set_range(initial_page, initial_page))
-            all_btn = QPushButton("Tất cả trang")
+            all_btn = QPushButton(tr("Tất cả trang"))
             all_btn.clicked.connect(lambda: self._set_range(1, self.page_count))
             range_row.addWidget(current_btn)
             range_row.addWidget(all_btn)
@@ -261,12 +261,12 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
             layout.addLayout(range_row)
 
         options = QHBoxLayout()
-        self.fix_original_check = QCheckBox("Áp dụng sửa OCR vào text Gốc")
+        self.fix_original_check = QCheckBox(tr("Áp dụng sửa OCR vào text Gốc"))
         self.fix_original_check.setChecked(True)
         options.addWidget(self.fix_original_check)
-        options.addWidget(QLabel("Ghi bản dịch tốt nhất vào:"))
+        options.addWidget(QLabel(tr("Ghi bản dịch tốt nhất vào:")))
         self.target_slot_combo = QComboBox()
-        self.target_slot_combo.addItems(["Dịch 1", "Dịch 2"])
+        self.target_slot_combo.addItems([tr("Dịch 1"), tr("Dịch 2")])
         if has_translation_2 and not has_translation_1:
             self.target_slot_combo.setCurrentIndex(1)
         options.addWidget(self.target_slot_combo)
@@ -274,11 +274,11 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
         layout.addLayout(options)
 
         action_row = QHBoxLayout()
-        self.analyze_btn = QPushButton("Phân tích bằng AI")
+        self.analyze_btn = QPushButton(tr("Phân tích bằng AI"))
         self.analyze_btn.clicked.connect(self._analyze)
         action_row.addWidget(self._build_stop_button())
         action_row.addWidget(self.analyze_btn)
-        self.status_label = QLabel("Chưa phân tích")
+        self.status_label = QLabel(tr("Chưa phân tích"))
         action_row.addWidget(self.status_label)
         action_row.addStretch()
         layout.addLayout(action_row)
@@ -294,10 +294,10 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
         layout.addWidget(self.table)
 
         buttons = QHBoxLayout()
-        self.apply_btn = QPushButton("Áp dụng các dòng đã chọn")
+        self.apply_btn = QPushButton(tr("Áp dụng các dòng đã chọn"))
         self.apply_btn.setEnabled(False)
         self.apply_btn.clicked.connect(self.accept)
-        cancel_btn = QPushButton("Hủy")
+        cancel_btn = QPushButton(tr("Hủy"))
         cancel_btn.clicked.connect(self.reject)
         buttons.addStretch()
         buttons.addWidget(self.apply_btn)
@@ -334,7 +334,7 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
         self.results = {}
         self.apply_btn.setEnabled(False)
         self.analyze_btn.setEnabled(bool(self.records))
-        self.status_label.setText("Chưa phân tích" if self.records else "Khoảng trang này chưa có text box")
+        self.status_label.setText(tr("Chưa phân tích") if self.records else tr("Khoảng trang này chưa có text box"))
         self.range_label.setText(f"→ {len(self.records)} box")
         self._populate_source_rows()
         self._update_request_estimate()
@@ -375,7 +375,7 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
 
     def _analyze(self):
         self._begin_run()
-        self.status_label.setText("Đang gửi batch tới AI...")
+        self.status_label.setText(tr("Đang gửi batch tới AI..."))
         try:
             provider = self.provider_combo.currentText().strip()
             model = self.model_combo.currentText().strip()
@@ -401,21 +401,21 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
                 self._set_item(row, 6, result["best_translation"], editable=True)
                 self._set_item(row, 7, result["note"], editable=True)
             self.apply_btn.setEnabled(bool(self.results))
-            kept = f"đã giữ {len(self.results)}/{len(self.records)} box"
+            kept = tr("đã giữ {0}/{1} box").format(len(self.results), len(self.records))
             if run.error is not None:
-                self.status_label.setText(f"Phân tích dừng do lỗi, {kept}")
+                self.status_label.setText(tr("Phân tích dừng do lỗi, {0}").format(kept))
                 QMessageBox.critical(
-                    self, "AI Proofreading", f"{run.error}\n\nKết quả đã có ({kept}) vẫn được giữ lại."
+                    self, "AI Proofreading", tr("{0}\n\nKết quả đã có ({1}) vẫn được giữ lại.").format(run.error, kept)
                 )
             elif run.stopped:
-                self.status_label.setText(f"Đã dừng, {kept}. Có thể chạy lại để soát phần còn lại.")
+                self.status_label.setText(tr("Đã dừng, {0}. Có thể chạy lại để soát phần còn lại.").format(kept))
             else:
                 self.status_label.setText(
-                    f"AI đã soát {len(self.records)} box. Kiểm tra và chỉnh đề xuất trước khi áp dụng."
+                    tr("AI đã soát {0} box. Kiểm tra và chỉnh đề xuất trước khi áp dụng.").format(len(self.records))
                 )
             self._auto_apply(run)
         except Exception as exc:
-            self.status_label.setText("Phân tích thất bại")
+            self.status_label.setText(tr("Phân tích thất bại"))
             QMessageBox.critical(self, "AI Proofreading", str(exc))
         finally:
             self._end_run()
@@ -438,10 +438,10 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
 
     def accept(self):
         if not self.results:
-            QMessageBox.information(self, "AI Proofreading", "Hãy chạy phân tích trước khi áp dụng.")
+            QMessageBox.information(self, "AI Proofreading", tr("Hãy chạy phân tích trước khi áp dụng."))
             return
         if not self.values():
-            QMessageBox.information(self, "AI Proofreading", "Chọn ít nhất một dòng để áp dụng.")
+            QMessageBox.information(self, "AI Proofreading", tr("Chọn ít nhất một dòng để áp dụng."))
             return
         super().accept()
 
@@ -449,7 +449,7 @@ class ProofreadingDialog(_PacedReviewMixin, QDialog):
 class TranslationSpellcheckDialog(_PacedReviewMixin, QDialog):
     BATCH_SETTING = "review_batch_spellcheck"
     DEFAULT_BATCH = 20
-    HEADERS = ["Dùng", "Trang", "#", "Trước", "Sau", "Tin cậy", "Ghi chú"]
+    HEADERS = [tr("Dùng"), "Trang", "#", tr("Trước"), "Sau", tr("Tin cậy"), tr("Ghi chú")]
 
     def __init__(
         self,
@@ -466,7 +466,7 @@ class TranslationSpellcheckDialog(_PacedReviewMixin, QDialog):
     ):
         super().__init__(parent)
         self._init_pacing(settings)
-        self.setWindowTitle(f"AI sửa chính tả - {slot_label}")
+        self.setWindowTitle(tr("AI sửa chính tả - {0}").format(slot_label))
         self.resize(1180, 680)
         self.records = records
         self.analyze_batch = analyze_batch
@@ -477,7 +477,7 @@ class TranslationSpellcheckDialog(_PacedReviewMixin, QDialog):
 
         layout = QVBoxLayout(self)
         layout.addWidget(QLabel(
-            f"Kiểm tra toàn bộ {slot_label} ({target_language}). Chỉ các dòng được chọn mới được áp dụng."
+            tr("Kiểm tra toàn bộ {0} ({1}). Chỉ các dòng được chọn mới được áp dụng.").format(slot_label, target_language)
         ))
 
         provider_row = QHBoxLayout()
@@ -497,11 +497,11 @@ class TranslationSpellcheckDialog(_PacedReviewMixin, QDialog):
         self._build_pacing_row(layout)
 
         action_row = QHBoxLayout()
-        self.analyze_btn = QPushButton("Phân tích bằng AI")
+        self.analyze_btn = QPushButton(tr("Phân tích bằng AI"))
         self.analyze_btn.clicked.connect(self._analyze)
         action_row.addWidget(self.analyze_btn)
         action_row.addWidget(self._build_stop_button())
-        self.status_label = QLabel("Chưa phân tích")
+        self.status_label = QLabel(tr("Chưa phân tích"))
         action_row.addWidget(self.status_label)
         action_row.addStretch()
         layout.addLayout(action_row)
@@ -517,10 +517,10 @@ class TranslationSpellcheckDialog(_PacedReviewMixin, QDialog):
         layout.addWidget(self.table)
 
         buttons = QHBoxLayout()
-        self.apply_btn = QPushButton("Áp dụng các dòng đã chọn")
+        self.apply_btn = QPushButton(tr("Áp dụng các dòng đã chọn"))
         self.apply_btn.setEnabled(False)
         self.apply_btn.clicked.connect(self.accept)
-        cancel_btn = QPushButton("Hủy")
+        cancel_btn = QPushButton(tr("Hủy"))
         cancel_btn.clicked.connect(self.reject)
         buttons.addStretch()
         buttons.addWidget(self.apply_btn)
@@ -564,7 +564,7 @@ class TranslationSpellcheckDialog(_PacedReviewMixin, QDialog):
 
     def _analyze(self):
         self._begin_run()
-        self.status_label.setText("Đang kiểm tra chính tả...")
+        self.status_label.setText(tr("Đang kiểm tra chính tả..."))
         try:
             provider = self.provider_combo.currentText().strip()
             model = self.model_combo.currentText().strip()
@@ -596,22 +596,22 @@ class TranslationSpellcheckDialog(_PacedReviewMixin, QDialog):
                 and (self.results[record["id"]]["corrected"] or record["before"]).strip() != record["before"].strip()
             )
             self.apply_btn.setEnabled(changed_count > 0)
-            kept = f"đã giữ {len(self.results)}/{len(self.records)} dòng"
+            kept = tr("đã giữ {0}/{1} dòng").format(len(self.results), len(self.records))
             if run.error is not None:
-                self.status_label.setText(f"Kiểm tra dừng do lỗi, {kept}")
+                self.status_label.setText(tr("Kiểm tra dừng do lỗi, {0}").format(kept))
                 QMessageBox.critical(
-                    self, "AI sửa chính tả", f"{run.error}\n\nKết quả đã có ({kept}) vẫn được giữ lại."
+                    self, tr("AI sửa chính tả"), tr("{0}\n\nKết quả đã có ({1}) vẫn được giữ lại.").format(run.error, kept)
                 )
             elif run.stopped:
-                self.status_label.setText(f"Đã dừng, {kept}. Có thể chạy lại để kiểm tra phần còn lại.")
+                self.status_label.setText(tr("Đã dừng, {0}. Có thể chạy lại để kiểm tra phần còn lại.").format(kept))
             else:
                 self.status_label.setText(
-                    f"Đã kiểm tra {len(self.records)} dòng, đề xuất sửa {changed_count} dòng."
+                    tr("Đã kiểm tra {0} dòng, đề xuất sửa {1} dòng.").format(len(self.records), changed_count)
                 )
             self._auto_apply(run)
         except Exception as exc:
-            self.status_label.setText("Kiểm tra thất bại")
-            QMessageBox.critical(self, "AI sửa chính tả", str(exc))
+            self.status_label.setText(tr("Kiểm tra thất bại"))
+            QMessageBox.critical(self, tr("AI sửa chính tả"), str(exc))
         finally:
             self._end_run()
 
@@ -635,9 +635,9 @@ class TranslationSpellcheckDialog(_PacedReviewMixin, QDialog):
 
     def accept(self):
         if not self.results:
-            QMessageBox.information(self, "AI sửa chính tả", "Hãy chạy phân tích trước khi áp dụng.")
+            QMessageBox.information(self, tr("AI sửa chính tả"), tr("Hãy chạy phân tích trước khi áp dụng."))
             return
         if not self.values():
-            QMessageBox.information(self, "AI sửa chính tả", "Không có thay đổi nào được chọn.")
+            QMessageBox.information(self, tr("AI sửa chính tả"), tr("Không có thay đổi nào được chọn."))
             return
         super().accept()

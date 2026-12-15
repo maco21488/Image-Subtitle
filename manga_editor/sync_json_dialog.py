@@ -10,6 +10,7 @@ Dialog for syncing text between two JSON project files with:
 - IoU / spatial overlap matching & text slot synchronization
 """
 
+from .i18n import tr
 import os
 import copy
 from PyQt6.QtWidgets import (
@@ -54,15 +55,15 @@ from .sync_json_engine import (
 
 
 class JsonSyncWizardDialog(QDialog):
-    SLOT_NAMES = ["Nội dung Gốc", "Bản Dịch 1", "Bản Dịch 2"]
+    SLOT_NAMES = [tr("Nội dung Gốc"), tr("Bản Dịch 1"), tr("Bản Dịch 2")]
     PROJECT_FILTER = "Project (*.json *.mgt);;JSON Projects (*.json);;MangaText (*.mgt)"
     THUMB_HEIGHT = 120
-    PAGE_COLUMNS = ["STT", "Ảnh", "Tên Trang", "Kích Thước", "Box", "Loại Trang"]
+    PAGE_COLUMNS = ["STT", tr("Ảnh"), tr("Tên Trang"), tr("Kích Thước"), "Box", tr("Loại Trang")]
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.parent_window = parent
-        self.setWindowTitle("Đồng Bộ File JSON Dự Án (Sync Wizard)")
+        self.setWindowTitle(tr("Đồng Bộ File JSON Dự Án (Sync Wizard)"))
         self.setModal(True)
         self.resize(1200, 860)
 
@@ -80,19 +81,19 @@ class JsonSyncWizardDialog(QDialog):
         root_layout = QVBoxLayout(self)
 
         # Step 1: File Selection & Options
-        file_group = QGroupBox("1. Chọn File JSON Dự Án")
+        file_group = QGroupBox(tr("1. Chọn File JSON Dự Án"))
         file_grid = QGridLayout(file_group)
 
         # File Origin
-        file_grid.addWidget(QLabel("File JSON Origin (Gốc / Đích):"), 0, 0)
+        file_grid.addWidget(QLabel(tr("File JSON Origin (Gốc / Đích):")), 0, 0)
         self.origin_file_edit = QLineEdit()
-        self.origin_file_edit.setPlaceholderText("File dự án gốc để nhận bản dịch (.json hoặc .mgt)")
-        btn_browse_origin = QPushButton("Chọn File...")
+        self.origin_file_edit.setPlaceholderText(tr("File dự án gốc để nhận bản dịch (.json hoặc .mgt)"))
+        btn_browse_origin = QPushButton(tr("Chọn File..."))
         btn_browse_origin.clicked.connect(lambda: self._browse_json("origin"))
-        btn_use_current = QPushButton("Dùng Dự Án Hiện Tại")
+        btn_use_current = QPushButton(tr("Dùng Dự Án Hiện Tại"))
         btn_use_current.clicked.connect(self._use_current_project)
-        btn_images_origin = QPushButton("Thư mục ảnh...")
-        btn_images_origin.setToolTip("Thư mục chứa ảnh của các trang để hiện thumbnail (mặc định: cùng thư mục với file)")
+        btn_images_origin = QPushButton(tr("Thư mục ảnh..."))
+        btn_images_origin.setToolTip(tr("Thư mục chứa ảnh của các trang để hiện thumbnail (mặc định: cùng thư mục với file)"))
         btn_images_origin.clicked.connect(lambda: self._choose_image_folder("origin"))
         file_grid.addWidget(self.origin_file_edit, 0, 1)
         file_grid.addWidget(btn_browse_origin, 0, 2)
@@ -100,13 +101,13 @@ class JsonSyncWizardDialog(QDialog):
         file_grid.addWidget(btn_images_origin, 0, 4)
 
         # File Tool
-        file_grid.addWidget(QLabel("File JSON Tool (Nguồn lấy chữ):"), 1, 0)
+        file_grid.addWidget(QLabel(tr("File JSON Tool (Nguồn lấy chữ):")), 1, 0)
         self.tool_file_edit = QLineEdit()
-        self.tool_file_edit.setPlaceholderText("File dự án nguồn chứa chữ cần đồng bộ (.json hoặc .mgt)")
-        btn_browse_tool = QPushButton("Chọn File...")
+        self.tool_file_edit.setPlaceholderText(tr("File dự án nguồn chứa chữ cần đồng bộ (.json hoặc .mgt)"))
+        btn_browse_tool = QPushButton(tr("Chọn File..."))
         btn_browse_tool.clicked.connect(lambda: self._browse_json("tool"))
-        btn_images_tool = QPushButton("Thư mục ảnh...")
-        btn_images_tool.setToolTip("Thư mục chứa ảnh của các trang để hiện thumbnail (mặc định: cùng thư mục với file)")
+        btn_images_tool = QPushButton(tr("Thư mục ảnh..."))
+        btn_images_tool.setToolTip(tr("Thư mục chứa ảnh của các trang để hiện thumbnail (mặc định: cùng thư mục với file)"))
         btn_images_tool.clicked.connect(lambda: self._choose_image_folder("tool"))
         file_grid.addWidget(self.tool_file_edit, 1, 1)
         file_grid.addWidget(btn_browse_tool, 1, 2)
@@ -115,32 +116,32 @@ class JsonSyncWizardDialog(QDialog):
         root_layout.addWidget(file_group)
 
         # ── Step 2: Page Alignment & Double-Page Operations (2 Columns) ──────
-        page_group = QGroupBox("2. Danh Sách Trang (2 Cột) & Đồng Bộ Trang Đôi / Trang Đơn")
+        page_group = QGroupBox(tr("2. Danh Sách Trang (2 Cột) & Đồng Bộ Trang Đôi / Trang Đơn"))
         page_lay = QVBoxLayout(page_group)
 
         # Operations Toolbar
         btn_bar = QHBoxLayout()
-        self.btn_split_page = QPushButton("✂️ Tách Trang Đôi")
-        self.btn_split_page.setToolTip("Tách trang đôi đang chọn thành 2 trang đơn (nửa trái giữ nguyên x, nửa phải lùi x)")
+        self.btn_split_page = QPushButton(tr("✂️ Tách Trang Đôi"))
+        self.btn_split_page.setToolTip(tr("Tách trang đôi đang chọn thành 2 trang đơn (nửa trái giữ nguyên x, nửa phải lùi x)"))
         self.btn_split_page.clicked.connect(self._split_selected_double_page)
 
-        self.btn_merge_pages = QPushButton("🔗 Gộp 2 Trang Đơn Thành Trang Đôi")
-        self.btn_merge_pages.setToolTip("Gộp 2 trang đơn được chọn thành 1 trang đôi (trang sau đẩy x sang phải)")
+        self.btn_merge_pages = QPushButton(tr("🔗 Gộp 2 Trang Đơn Thành Trang Đôi"))
+        self.btn_merge_pages.setToolTip(tr("Gộp 2 trang đơn được chọn thành 1 trang đôi (trang sau đẩy x sang phải)"))
         self.btn_merge_pages.clicked.connect(self._merge_selected_single_pages)
 
-        self.btn_add_blank = QPushButton("➕ Thêm Trang Trống")
+        self.btn_add_blank = QPushButton(tr("➕ Thêm Trang Trống"))
         self.btn_add_blank.clicked.connect(self._add_blank_page)
 
-        self.btn_delete_page = QPushButton("🗑️ Xóa Trang")
+        self.btn_delete_page = QPushButton(tr("🗑️ Xóa Trang"))
         self.btn_delete_page.clicked.connect(self._delete_page)
 
-        self.btn_move_up = QPushButton("▲ Lên")
+        self.btn_move_up = QPushButton(tr("▲ Lên"))
         self.btn_move_up.clicked.connect(lambda: self._move_page(-1))
 
-        self.btn_move_down = QPushButton("▼ Xuống")
+        self.btn_move_down = QPushButton(tr("▼ Xuống"))
         self.btn_move_down.clicked.connect(lambda: self._move_page(1))
 
-        self.btn_auto_pad = QPushButton("⚖️ Tự Động Căn Đều Trang")
+        self.btn_auto_pad = QPushButton(tr("⚖️ Tự Động Căn Đều Trang"))
         self.btn_auto_pad.clicked.connect(self._auto_pad_pages)
 
         btn_bar.addWidget(self.btn_split_page)
@@ -160,7 +161,7 @@ class JsonSyncWizardDialog(QDialog):
         left_box = QWidget()
         left_lay = QVBoxLayout(left_box)
         left_lay.setContentsMargins(0, 0, 0, 0)
-        self.lbl_origin_status = QLabel("File Origin: (Chưa nạp)")
+        self.lbl_origin_status = QLabel(tr("File Origin: (Chưa nạp)"))
         self.lbl_origin_status.setStyleSheet("font-weight: bold; color: #dcdcdc;")
         self.table_origin = self._make_page_table()
         left_lay.addWidget(self.lbl_origin_status)
@@ -170,7 +171,7 @@ class JsonSyncWizardDialog(QDialog):
         right_box = QWidget()
         right_lay = QVBoxLayout(right_box)
         right_lay.setContentsMargins(0, 0, 0, 0)
-        self.lbl_tool_status = QLabel("File Tool: (Chưa nạp)")
+        self.lbl_tool_status = QLabel(tr("File Tool: (Chưa nạp)"))
         self.lbl_tool_status.setStyleSheet("font-weight: bold; color: #dcdcdc;")
         self.table_tool = self._make_page_table()
         right_lay.addWidget(self.lbl_tool_status)
@@ -191,7 +192,7 @@ class JsonSyncWizardDialog(QDialog):
         root_layout.addWidget(page_group, 3)
 
         # Step 3: Preview & Slot Mapping
-        preview_group = QGroupBox("3. Kiểm Tra Khớp Tọa Độ Bóng Thoại & Thiết Lập Ô Văn Bản Đồng Bộ")
+        preview_group = QGroupBox(tr("3. Kiểm Tra Khớp Tọa Độ Bóng Thoại & Thiết Lập Ô Văn Bản Đồng Bộ"))
         preview_lay = QVBoxLayout(preview_group)
 
         # Slot options & Action bar
@@ -207,12 +208,12 @@ class JsonSyncWizardDialog(QDialog):
         self.target_slot_combo.setCurrentIndex(1)  # Default: Dịch 1
         self.target_slot_combo.currentIndexChanged.connect(self._on_slot_or_option_changed)
 
-        self.check_add_unmatched = QCheckBox("Thêm hộp thoại chưa khớp từ Tool vào Origin")
+        self.check_add_unmatched = QCheckBox(tr("Thêm hộp thoại chưa khớp từ Tool vào Origin"))
         self.check_add_unmatched.toggled.connect(self._on_slot_or_option_changed)
 
-        sync_opts_lay.addWidget(QLabel("Nguồn (Tool):"))
+        sync_opts_lay.addWidget(QLabel(tr("Nguồn (Tool):")))
         sync_opts_lay.addWidget(self.source_slot_combo)
-        sync_opts_lay.addWidget(QLabel("→  Đích (Origin):"))
+        sync_opts_lay.addWidget(QLabel(tr("→  Đích (Origin):")))
         sync_opts_lay.addWidget(self.target_slot_combo)
         sync_opts_lay.addWidget(self.check_add_unmatched)
         sync_opts_lay.addStretch()
@@ -220,10 +221,10 @@ class JsonSyncWizardDialog(QDialog):
         preview_lay.addLayout(sync_opts_lay)
 
         prev_bar = QHBoxLayout()
-        self.btn_preview = QPushButton("🔍 Kiểm Tra Ghép Cặp Bóng Thoại (Preview)")
+        self.btn_preview = QPushButton(tr("🔍 Kiểm Tra Ghép Cặp Bóng Thoại (Preview)"))
         self.btn_preview.setStyleSheet("font-weight: bold; padding: 6px 12px;")
         self.btn_preview.clicked.connect(self._run_preview)
-        self.lbl_preview_summary = QLabel("Nhấn 'Kiểm Tra Ghép Cặp' sau khi đã căn khớp số trang.")
+        self.lbl_preview_summary = QLabel(tr("Nhấn 'Kiểm Tra Ghép Cặp' sau khi đã căn khớp số trang."))
         self.lbl_preview_summary.setStyleSheet("color: #7f8c8d; font-weight: bold;")
         prev_bar.addWidget(self.btn_preview)
         prev_bar.addWidget(self.lbl_preview_summary)
@@ -232,7 +233,7 @@ class JsonSyncWizardDialog(QDialog):
 
         self.table_preview = QTableWidget()
         self.table_preview.setColumnCount(5)
-        self.table_preview.setHorizontalHeaderLabels(["Trang", "Tọa Độ Box Origin", "Text Nguồn (Tool)", "Text Đích Cũ", "Trạng Thái Khớp"])
+        self.table_preview.setHorizontalHeaderLabels(["Trang", tr("Tọa Độ Box Origin"), tr("Text Nguồn (Tool)"), tr("Text Đích Cũ"), tr("Trạng Thái Khớp")])
         self.table_preview.horizontalHeader().setStretchLastSection(True)
         self.table_preview.setAlternatingRowColors(True)
         preview_lay.addWidget(self.table_preview)
@@ -241,16 +242,16 @@ class JsonSyncWizardDialog(QDialog):
 
         # ── Action Buttons ───────────────────────────────────────────────────
         action_bar = QHBoxLayout()
-        self.btn_apply_app = QPushButton("✨ Áp Dụng Trực Tiếp Vào Dự Án Đang Mở")
+        self.btn_apply_app = QPushButton(tr("✨ Áp Dụng Trực Tiếp Vào Dự Án Đang Mở"))
         self.btn_apply_app.setEnabled(False)
         self.btn_apply_app.setStyleSheet("background: #27ae60; color: white; font-weight: bold; padding: 6px 14px;")
         self.btn_apply_app.clicked.connect(self._apply_to_current_app)
 
-        self.btn_save_json = QPushButton("💾 Lưu Thành File JSON Dự Án Mới...")
+        self.btn_save_json = QPushButton(tr("💾 Lưu Thành File JSON Dự Án Mới..."))
         self.btn_save_json.setEnabled(False)
         self.btn_save_json.clicked.connect(self._save_to_new_json)
 
-        btn_cancel = QPushButton("Đóng")
+        btn_cancel = QPushButton(tr("Đóng"))
         btn_cancel.clicked.connect(self.reject)
 
         action_bar.addWidget(self.btn_apply_app)
@@ -297,7 +298,7 @@ class JsonSyncWizardDialog(QDialog):
 
     def _browse_json(self, target="origin"):
         path, _ = QFileDialog.getOpenFileName(
-            self, f"Chọn file dự án ({target.upper()})", "", self.PROJECT_FILTER
+            self, tr("Chọn file dự án ({0})").format(target.upper()), "", self.PROJECT_FILTER
         )
         if not path:
             return
@@ -311,23 +312,23 @@ class JsonSyncWizardDialog(QDialog):
     def _choose_image_folder(self, target):
         pages = self.origin_pages if target == "origin" else self.tool_pages
         if not pages:
-            QMessageBox.information(self, "Thư mục ảnh", "Hãy chọn file dự án trước.")
+            QMessageBox.information(self, tr("Thư mục ảnh"), tr("Hãy chọn file dự án trước."))
             return
-        folder = QFileDialog.getExistingDirectory(self, "Chọn thư mục chứa ảnh các trang")
+        folder = QFileDialog.getExistingDirectory(self, tr("Chọn thư mục chứa ảnh các trang"))
         if not folder:
             return
         matched = attach_image_sources(pages, folder)
         self._refresh_tables()
         if not matched:
-            QMessageBox.information(self, "Thư mục ảnh", "Không có ảnh nào trùng tên với các trang trong thư mục này.")
+            QMessageBox.information(self, tr("Thư mục ảnh"), tr("Không có ảnh nào trùng tên với các trang trong thư mục này."))
 
     def _use_current_project(self):
         if not self.parent_window or not hasattr(self.parent_window, "image_paths"):
-            QMessageBox.warning(self, "Chú ý", "Không có dự án nào đang mở trong ứng dụng.")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Không có dự án nào đang mở trong ứng dụng."))
             return
 
         if not self.parent_window.image_paths and not self.parent_window.image_path:
-            QMessageBox.warning(self, "Chú ý", "Chưa có trang ảnh nào trong dự án hiện tại.")
+            QMessageBox.warning(self, tr("Chú ý"), tr("Chưa có trang ảnh nào trong dự án hiện tại."))
             return
 
         image_paths = self.parent_window.image_paths or [self.parent_window.image_path]
@@ -343,9 +344,9 @@ class JsonSyncWizardDialog(QDialog):
             ))
 
         self.origin_pages = pages
-        self.origin_file_edit.setText("[Dự Án Đang Mở Trong Ứng Dụng]")
+        self.origin_file_edit.setText(tr("[Dự Án Đang Mở Trong Ứng Dụng]"))
         self._refresh_tables()
-        self.lbl_origin_status.setText(f"File Origin: [Dự Án Hiện Tại] ({len(self.origin_pages)} trang)")
+        self.lbl_origin_status.setText(tr("File Origin: [Dự Án Hiện Tại] ({0} trang)").format(len(self.origin_pages)))
 
     def _load_origin_pages(self, path):
         try:
@@ -354,7 +355,7 @@ class JsonSyncWizardDialog(QDialog):
             self.lbl_origin_status.setText(f"File Origin: {os.path.basename(path)} ({len(self.origin_pages)} trang)")
             self._refresh_tables()
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi Nạp File Origin", str(e))
+            QMessageBox.critical(self, tr("Lỗi Nạp File Origin"), str(e))
 
     def _load_tool_pages(self, path):
         try:
@@ -363,7 +364,7 @@ class JsonSyncWizardDialog(QDialog):
             self.lbl_tool_status.setText(f"File Tool: {os.path.basename(path)} ({len(self.tool_pages)} trang)")
             self._refresh_tables()
         except Exception as e:
-            QMessageBox.critical(self, "Lỗi Nạp File Tool", str(e))
+            QMessageBox.critical(self, tr("Lỗi Nạp File Tool"), str(e))
 
     # ── Table Refreshing & Highlighting ──────────────────────────────────────
     def _refresh_tables(self, sides=("origin", "tool")):
@@ -419,7 +420,7 @@ class JsonSyncWizardDialog(QDialog):
             item_boxes = QTableWidgetItem(str(len(page.blocks)))
 
             if page.is_double_page:
-                item_type = QTableWidgetItem("⚡ TRANG ĐÔI")
+                item_type = QTableWidgetItem(tr("⚡ TRANG ĐÔI"))
                 for item in (item_stt, item_name, item_size, item_boxes, item_type):
                     item.setBackground(highlight_bg)
                     item.setForeground(highlight_fg)
@@ -427,7 +428,7 @@ class JsonSyncWizardDialog(QDialog):
                     font.setBold(True)
                     item.setFont(font)
             else:
-                item_type = QTableWidgetItem("Trang đơn")
+                item_type = QTableWidgetItem(tr("Trang đơn"))
 
             for column, item in enumerate((item_stt, item_thumb, item_name, item_size, item_boxes, item_type)):
                 table.setItem(row, column, item)
@@ -443,13 +444,13 @@ class JsonSyncWizardDialog(QDialog):
         target, table, pages = self._active_table_target()
         rows = sorted(set(idx.row() for idx in table.selectedIndexes()))
         if not rows:
-            QMessageBox.information(self, "Tách Trang Đôi", "Vui lòng chọn 1 trang đôi trong danh sách.")
+            QMessageBox.information(self, tr("Tách Trang Đôi"), tr("Vui lòng chọn 1 trang đôi trong danh sách."))
             return
 
         row = rows[0]
         page = pages[row]
         if not page.is_double_page:
-            QMessageBox.warning(self, "Tách Trang Đôi", f"Trang '{page.filename}' không phải là trang đôi (Chiều rộng <= Chiều cao).")
+            QMessageBox.warning(self, tr("Tách Trang Đôi"), tr("Trang '{0}' không phải là trang đôi (Chiều rộng <= Chiều cao).").format(page.filename))
             return
 
         p1, p2 = split_double_page(page)
@@ -460,16 +461,15 @@ class JsonSyncWizardDialog(QDialog):
         self._refresh_tables((target,))
         QMessageBox.information(
             self,
-            "Tách Trang Đôi",
-            f"Đã tách trang đôi '{page.filename}' thành 2 trang đơn:\n• {p1.filename}\n• {p2.filename}\n"
-            f"Tọa độ bóng thoại nửa bên phải đã được đẩy sang trái bằng độ rộng trang đơn ({int(p1.width)}px)."
+            tr("Tách Trang Đôi"),
+            tr("Đã tách trang đôi '{0}' thành 2 trang đơn:\n• {1}\n• {2}\nTọa độ bóng thoại nửa bên phải đã được đẩy sang trái bằng độ rộng trang đơn ({3}px).").format(page.filename, p1.filename, p2.filename, int(p1.width))
         )
 
     def _merge_selected_single_pages(self):
         target, table, pages = self._active_table_target()
         rows = sorted(set(idx.row() for idx in table.selectedIndexes()))
         if len(rows) != 2 or abs(rows[1] - rows[0]) != 1:
-            QMessageBox.information(self, "Gộp Trang Đôi", "Vui lòng chọn đúng 2 trang đơn LIÊN TIẾP để gộp thành trang đôi.")
+            QMessageBox.information(self, tr("Gộp Trang Đôi"), tr("Vui lòng chọn đúng 2 trang đơn LIÊN TIẾP để gộp thành trang đôi."))
             return
 
         r1, r2 = rows[0], rows[1]
@@ -483,9 +483,8 @@ class JsonSyncWizardDialog(QDialog):
         self._refresh_tables((target,))
         QMessageBox.information(
             self,
-            "Gộp Trang Đôi",
-            f"Đã gộp 2 trang đơn ('{p_a.filename}', '{p_b.filename}') thành trang đôi mới:\n• {merged.filename} ({int(merged.width)} × {int(merged.height)})\n"
-            f"Tọa độ bóng thoại trang 2 đã được dịch sang phải bằng độ rộng trang 1 ({int(p_a.width)}px)."
+            tr("Gộp Trang Đôi"),
+            tr("Đã gộp 2 trang đơn ('{0}', '{1}') thành trang đôi mới:\n• {2} ({3} × {4})\nTọa độ bóng thoại trang 2 đã được dịch sang phải bằng độ rộng trang 1 ({5}px).").format(p_a.filename, p_b.filename, merged.filename, int(merged.width), int(merged.height), int(p_a.width))
         )
 
     # ── Page Count Management (Add / Delete / Shift / Auto-Pad) ─────────────
@@ -525,20 +524,19 @@ class JsonSyncWizardDialog(QDialog):
         while len(self.tool_pages) < max_len:
             self.tool_pages.append(PageItem(f"tool_pad_{len(self.tool_pages)+1}.jpg", [1000, 1400], []))
         self._refresh_tables()
-        QMessageBox.information(self, "Tự Động Căn Đều", f"Đã căn đều hai cột đạt số lượng {max_len} trang.")
+        QMessageBox.information(self, tr("Tự Động Căn Đều"), tr("Đã căn đều hai cột đạt số lượng {0} trang.").format(max_len))
 
     # ── Step 3 & 4: Preview Matching & Sync Execution ───────────────────────
     def _run_preview(self):
         if not self.origin_pages or not self.tool_pages:
-            QMessageBox.warning(self, "Xem Trước", "Vui lòng chọn cả File Origin và File Tool trước.")
+            QMessageBox.warning(self, tr("Xem Trước"), tr("Vui lòng chọn cả File Origin và File Tool trước."))
             return
 
         if len(self.origin_pages) != len(self.tool_pages):
             QMessageBox.warning(
                 self,
-                "Lệch Số Trang",
-                f"Số trang hai bên chưa bằng nhau ({len(self.origin_pages)} trang Origin vs {len(self.tool_pages)} trang Tool).\n\n"
-                f"Vui lòng xử lý Trang đôi hoặc dùng các nút Tách / Gộp / Thêm / Xóa trang để căn khớp số lượng trang."
+                tr("Lệch Số Trang"),
+                tr("Số trang hai bên chưa bằng nhau ({0} trang Origin vs {1} trang Tool).\n\nVui lòng xử lý Trang đôi hoặc dùng các nút Tách / Gộp / Thêm / Xóa trang để căn khớp số lượng trang.").format(len(self.origin_pages), len(self.tool_pages))
             )
             return
 
@@ -570,20 +568,20 @@ class JsonSyncWizardDialog(QDialog):
                     loc = f"[{int(orig_b.rect.x())},{int(orig_b.rect.y())}]"
                     src_txt = get_slot_text(tool_b, source_slot)
                     old_target_txt = get_slot_text(orig_b, target_slot)
-                    status = f"Khớp (Score: {int(score)})"
+                    status = tr("Khớp (Score: {0})").format(int(score))
                     table_rows.append((page_label, loc, src_txt, old_target_txt, status))
                 elif orig_b is None and tool_b is not None:
                     src_txt = get_slot_text(tool_b, source_slot)
                     loc = f"Tool [{int(tool_b.rect.x())},{int(tool_b.rect.y())}]"
                     if add_unmatched:
                         total_added += 1
-                        table_rows.append((page_label, loc, src_txt, "(Chưa có)", "Sẽ thêm mới vào Origin"))
+                        table_rows.append((page_label, loc, src_txt, tr("(Chưa có)"), tr("Sẽ thêm mới vào Origin")))
                     else:
-                        table_rows.append((page_label, loc, src_txt, "(Bỏ qua)", "Không khớp (Bỏ qua)"))
+                        table_rows.append((page_label, loc, src_txt, tr("(Bỏ qua)"), tr("Không khớp (Bỏ qua)")))
                 elif orig_b is not None and tool_b is None:
                     loc = f"Orig [{int(orig_b.rect.x())},{int(orig_b.rect.y())}]"
                     old_target_txt = get_slot_text(orig_b, target_slot)
-                    table_rows.append((page_label, loc, "(Không có)", old_target_txt, "Giữ nguyên text cũ"))
+                    table_rows.append((page_label, loc, tr("(Không có)"), old_target_txt, tr("Giữ nguyên text cũ")))
 
         self.table_preview.setRowCount(len(table_rows))
         for r, (page, loc, src, old_txt, st) in enumerate(table_rows):
@@ -594,7 +592,7 @@ class JsonSyncWizardDialog(QDialog):
             self.table_preview.setItem(r, 4, QTableWidgetItem(st))
 
         self.lbl_preview_summary.setText(
-            f"✅ Tìm thấy {total_matched} bóng thoại ghép cặp | {total_added} bóng thoại mới từ Tool sẽ thêm"
+            tr("✅ Tìm thấy {0} bóng thoại ghép cặp | {1} bóng thoại mới từ Tool sẽ thêm").format(total_matched, total_added)
         )
         self.lbl_preview_summary.setStyleSheet("color: #27ae60; font-weight: bold;")
         self.btn_apply_app.setEnabled(True)
@@ -621,20 +619,20 @@ class JsonSyncWizardDialog(QDialog):
                     loc = f"[{int(orig_b.rect.x())},{int(orig_b.rect.y())}]"
                     src_txt = get_slot_text(tool_b, source_slot)
                     old_target_txt = get_slot_text(orig_b, target_slot)
-                    status = f"Khớp (Score: {int(score)})"
+                    status = tr("Khớp (Score: {0})").format(int(score))
                     table_rows.append((page_label, loc, src_txt, old_target_txt, status))
                 elif orig_b is None and tool_b is not None:
                     src_txt = get_slot_text(tool_b, source_slot)
                     loc = f"Tool [{int(tool_b.rect.x())},{int(tool_b.rect.y())}]"
                     if add_unmatched:
                         total_added += 1
-                        table_rows.append((page_label, loc, src_txt, "(Chưa có)", "Sẽ thêm mới vào Origin"))
+                        table_rows.append((page_label, loc, src_txt, tr("(Chưa có)"), tr("Sẽ thêm mới vào Origin")))
                     else:
-                        table_rows.append((page_label, loc, src_txt, "(Bỏ qua)", "Không khớp (Bỏ qua)"))
+                        table_rows.append((page_label, loc, src_txt, tr("(Bỏ qua)"), tr("Không khớp (Bỏ qua)")))
                 elif orig_b is not None and tool_b is None:
                     loc = f"Orig [{int(orig_b.rect.x())},{int(orig_b.rect.y())}]"
                     old_target_txt = get_slot_text(orig_b, target_slot)
-                    table_rows.append((page_label, loc, "(Không có)", old_target_txt, "Giữ nguyên text cũ"))
+                    table_rows.append((page_label, loc, tr("(Không có)"), old_target_txt, tr("Giữ nguyên text cũ")))
 
         self.table_preview.setRowCount(len(table_rows))
         for r, (page, loc, src, old_txt, st) in enumerate(table_rows):
@@ -645,7 +643,7 @@ class JsonSyncWizardDialog(QDialog):
             self.table_preview.setItem(r, 4, QTableWidgetItem(st))
 
         self.lbl_preview_summary.setText(
-            f"✅ Tìm thấy {total_matched} bóng thoại ghép cặp | {total_added} bóng thoại mới từ Tool sẽ thêm"
+            tr("✅ Tìm thấy {0} bóng thoại ghép cặp | {1} bóng thoại mới từ Tool sẽ thêm").format(total_matched, total_added)
         )
         self.lbl_preview_summary.setStyleSheet("color: #27ae60; font-weight: bold;")
 
@@ -685,7 +683,7 @@ class JsonSyncWizardDialog(QDialog):
                 )
                 self.parent_window.block_list_panel.update_blocks(self.parent_window.ocr_blocks)
                 self.parent_window.update_display()
-            self.parent_window.show_toast("✅ Đã đồng bộ văn bản vào dự án hiện tại!", "#27ae60")
+            self.parent_window.show_toast(tr("✅ Đã đồng bộ văn bản vào dự án hiện tại!"), "#27ae60")
             self.accept()
 
     def _save_to_new_json(self):
@@ -693,12 +691,12 @@ class JsonSyncWizardDialog(QDialog):
             return
 
         out_path, _ = QFileDialog.getSaveFileName(
-            self, "Lưu File JSON Dự Án Đã Đồng Bộ", "synced_project.json", "JSON Projects (*.json)"
+            self, tr("Lưu File JSON Dự Án Đã Đồng Bộ"), "synced_project.json", "JSON Projects (*.json)"
         )
         if not out_path:
             return
 
         self._execute_sync_into_pages()
         save_pages_as_combined_json(self.origin_pages, out_path)
-        QMessageBox.information(self, "Thành Công", f"Đã lưu dự án đồng bộ thành công vào:\n• {out_path}")
+        QMessageBox.information(self, tr("Thành Công"), tr("Đã lưu dự án đồng bộ thành công vào:\n• {0}").format(out_path))
         self.accept()

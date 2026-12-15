@@ -1,3 +1,4 @@
+from .i18n import tr
 import json
 import os
 import tempfile
@@ -14,7 +15,7 @@ RENDERED_SUFFIXES = (".jpg", ".jpeg", ".png", ".webp")  # formats `encode_page_i
 
 def save_project(image_path, blocks):
     if not image_path:
-        raise ValueError("Không có ảnh để lưu project")
+        raise ValueError(tr("Không có ảnh để lưu project"))
     base_path = os.path.splitext(image_path)[0]
     json_path = base_path + ".json"
     image = load_pixmap(image_path)
@@ -167,11 +168,11 @@ def export_cbz(
     `progress(done, total)` is called after each page.
     """
     if not image_paths:
-        raise ValueError("Không có trang ảnh để xuất CBZ")
+        raise ValueError(tr("Không có trang ảnh để xuất CBZ"))
     if cover_image_path and not os.path.isfile(cover_image_path):
-        raise FileNotFoundError(f"Không tìm thấy ảnh cover: {cover_image_path}")
+        raise FileNotFoundError(tr("Không tìm thấy ảnh cover: {0}").format(cover_image_path))
     if cover_page_index is not None and not (0 <= cover_page_index < len(image_paths)):
-        raise ValueError("Trang cover được chọn không hợp lệ")
+        raise ValueError(tr("Trang cover được chọn không hợp lệ"))
 
     ordered_indices = list(range(len(image_paths)))
     if cover_page_index is not None:
@@ -191,7 +192,7 @@ def export_cbz(
             cover_name = f"0001_cover{cover_suffix}"
             cover_pixmap = load_pixmap(cover_image_path)
             if cover_pixmap.isNull():
-                raise ValueError(f"Không đọc được ảnh cover: {cover_image_path}")
+                raise ValueError(tr("Không đọc được ảnh cover: {0}").format(cover_image_path))
             staged_pages.append((cover_name, cover_image_path, []))
             combined["pages"].append({
                 "filename": cover_name,
@@ -203,10 +204,10 @@ def export_cbz(
         for output_index, source_index in enumerate(ordered_indices, start=page_start + 1):
             image_path = image_paths[source_index]
             if not os.path.isfile(image_path):
-                raise FileNotFoundError(f"Không tìm thấy ảnh trang: {image_path}")
+                raise FileNotFoundError(tr("Không tìm thấy ảnh trang: {0}").format(image_path))
             pixmap = load_pixmap(image_path)
             if pixmap.isNull():
-                raise ValueError(f"Không đọc được ảnh trang: {image_path}")
+                raise ValueError(tr("Không đọc được ảnh trang: {0}").format(image_path))
             suffix = os.path.splitext(image_path)[1].lower() or ".jpg"
             blocks = image_ocr_data.get(image_path, [])
             stem = os.path.splitext(os.path.basename(image_path))[0]
@@ -231,7 +232,7 @@ def export_cbz(
                 if render_page is not None and (blocks or get_clean_layer(source_path)):
                     rendered = render_page(source_path, blocks)
                     if rendered is None:
-                        raise ValueError(f"Không render được trang: {source_path}")
+                        raise ValueError(tr("Không render được trang: {0}").format(source_path))
                     image = rendered.toImage() if hasattr(rendered, "toImage") else rendered
                     archive.writestr(filename, encode_page_image(image, os.path.splitext(filename)[1]))
                 elif get_clean_layer(source_path) is not None:
@@ -306,7 +307,7 @@ def export_mgt(image_paths, image_ocr_data, out_path, layers, progress=None, run
     layer_files = {}
     for index, img_path in enumerate(image_paths):
         if progress:
-            progress(index, len(image_paths), f"Đang xử lý trang {index + 1}/{len(image_paths)}...")
+            progress(index, len(image_paths), tr("Đang xử lý trang {0}/{1}...").format(index + 1, len(image_paths)))
         blocks = image_ocr_data.get(img_path, [])
         pixmap = load_pixmap(img_path)
         filename = os.path.basename(img_path)
@@ -326,7 +327,7 @@ def export_mgt(image_paths, image_ocr_data, out_path, layers, progress=None, run
         pages.append(page)
 
     if progress:
-        progress(len(image_paths), len(image_paths), "Đang ghi file...")
+        progress(len(image_paths), len(image_paths), tr("Đang ghi file..."))
     project = {"type": "combined_project", "format": "mgt", "pages": pages}
     write = lambda: write_mgt(out_path, project, layer_files)  # noqa: E731
     (run or (lambda fn: fn()))(write)
@@ -340,7 +341,7 @@ def encode_page_image(image, suffix):
     buffer = QBuffer()
     buffer.open(QIODevice.OpenModeFlag.WriteOnly)
     if not image.save(buffer, fmt, quality):
-        raise OSError("Không mã hóa được ảnh trang")
+        raise OSError(tr("Không mã hóa được ảnh trang"))
     return bytes(buffer.data())
 
 

@@ -1,5 +1,6 @@
 """Saved text styles: storage, applying a style to a text box, hotkeys and a readable summary."""
 
+from .i18n import tr
 from PyQt6.QtGui import QColor
 
 from .builtin_fonts import DEFAULT_FONT_FAMILY
@@ -9,8 +10,8 @@ APPLY_SIZE_KEY = "apply_font_size"  # a style without it leaves the font size to
 HOTKEY_KEY = "hotkey"  # digit 0-9: Ctrl+Shift+digit applies the style
 HOTKEY_DIGITS = (1, 2, 3, 4, 5, 6, 7, 8, 9, 0)  # Ctrl+digit applies the style
 
-_H_ALIGN = {"left": "Trái", "center": "Giữa", "right": "Phải", "justify": "Đều hai bên"}
-_V_ALIGN = {"top": "Trên", "center": "Giữa", "bottom": "Dưới"}
+_H_ALIGN = {"left": tr("Trái"), "center": tr("Giữa"), "right": tr("Phải"), "justify": tr("Đều hai bên")}
+_V_ALIGN = {"top": tr("Trên"), "center": tr("Giữa"), "bottom": tr("Dưới")}
 
 
 def load_styles(settings):
@@ -174,24 +175,24 @@ def describe_style(name, preset):
     """Lines that tell what a style sets, for tooltips and the gallery."""
     data = normalized_style(preset)
     font = data["font_family"]
-    flags = [label for key, label in (("font_bold", "đậm"), ("font_italic", "nghiêng"), ("font_underline", "gạch chân")) if data[key]]
+    flags = [label for key, label in (("font_bold", tr("đậm")), ("font_italic", tr("nghiêng")), ("font_underline", tr("gạch chân"))) if data[key]]
     lines = [name, f"Font: {font}" + (f" ({', '.join(flags)})" if flags else "")]
-    lines.append(f"Cỡ chữ: {data['font_size']} pt" if applies_font_size(preset) else "Cỡ chữ: tự động theo mask")
-    lines.append(f"Màu chữ: {data['text_color'].upper()}")
+    lines.append(tr("Cỡ chữ: {0} pt").format(data['font_size']) if applies_font_size(preset) else tr("Cỡ chữ: tự động theo mask"))
+    lines.append(tr("Màu chữ: {0}").format(data['text_color'].upper()))
     lines.append(
-        f"Viền: {data['outline_color'].upper()}, {data['outline_thickness']} px" if data["has_outline"] else "Viền: tắt"
+        tr("Viền: {0}, {1} px").format(data['outline_color'].upper(), data['outline_thickness']) if data["has_outline"] else tr("Viền: tắt")
     )
     lines.append(
-        f"Glow: {data['glow_color'].upper()}, {data['glow_thickness']} px" if data["has_glow"] else "Glow: tắt"
+        f"Glow: {data['glow_color'].upper()}, {data['glow_thickness']} px" if data["has_glow"] else tr("Glow: tắt")
     )
     if data["bg_transparent"]:
-        lines.append("Nền: trong suốt")
+        lines.append(tr("Nền: trong suốt"))
     else:
-        lines.append(f"Nền: {data['background_color'].upper()}, {round(data['background_opacity'] * 100)}%")
+        lines.append(tr("Nền: {0}, {1}%").format(data['background_color'].upper(), round(data['background_opacity'] * 100)))
     lines.append(
-        f"Căn: {_H_ALIGN.get(data['h_align'], data['h_align'])} / {_V_ALIGN.get(data['v_align'], data['v_align'])}"
-        + (", chữ dọc" if data["vertical_text"] else "")
+        tr("Căn: {0} / {1}").format(_H_ALIGN.get(data['h_align'], data['h_align']), _V_ALIGN.get(data['v_align'], data['v_align']))
+        + (tr(", chữ dọc") if data["vertical_text"] else "")
     )
     digit = hotkey_of(preset)
-    lines.append(f"Phím tắt: {hotkey_text(digit)}" if digit is not None else "Phím tắt: chưa gán")
+    lines.append(tr("Phím tắt: {0}").format(hotkey_text(digit)) if digit is not None else tr("Phím tắt: chưa gán"))
     return lines

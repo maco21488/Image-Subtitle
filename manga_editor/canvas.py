@@ -1,3 +1,4 @@
+from .i18n import tr
 from PyQt6.QtWidgets import QLabel, QRubberBand, QMenu, QScrollArea
 from PyQt6.QtCore import Qt, QPoint, QRect, QSize, QPointF, QRectF, QSizeF, pyqtSignal
 from PyQt6.QtGui import QPainter, QPen, QBrush, QColor, QCursor, QPixmap, QTransform
@@ -194,15 +195,15 @@ class MangaCanvas(QLabel):
         if target_block is None:
             return
         menu = QMenu(self)
-        edit_inline = menu.addAction("Chỉnh sửa văn bản (Inline)")
-        edit_dialog = menu.addAction("Thiết lập Textbox (Dialog)...")
+        edit_inline = menu.addAction(tr("Chỉnh sửa văn bản (Inline)"))
+        edit_dialog = menu.addAction(tr("Thiết lập Textbox (Dialog)..."))
         menu.addSeparator()
         
         # Text Render Mode submenu
-        render_mode_menu = menu.addMenu("Hiển thị Text")
-        mode_always = render_mode_menu.addAction("Luôn hiển thị (nằm trên mask)")
-        mode_outside = render_mode_menu.addAction("Chỉ ngoài mask (che phần trong)")
-        mode_inside = render_mode_menu.addAction("Chỉ trong mask (che phần ngoài)")
+        render_mode_menu = menu.addMenu(tr("Hiển thị Text"))
+        mode_always = render_mode_menu.addAction(tr("Luôn hiển thị (nằm trên mask)"))
+        mode_outside = render_mode_menu.addAction(tr("Chỉ ngoài mask (che phần trong)"))
+        mode_inside = render_mode_menu.addAction(tr("Chỉ trong mask (che phần ngoài)"))
         
         # Mark current mode with checkmark
         current_mode = getattr(target_block, "text_render_mode", 0)
@@ -217,8 +218,8 @@ class MangaCanvas(QLabel):
             mode_inside.setChecked(True)
         
         menu.addSeparator()
-        bring_front = menu.addAction("Đẩy lên trên cùng (Bring to Front)")
-        send_back = menu.addAction("Đẩy xuống dưới cùng (Send to Back)")
+        bring_front = menu.addAction(tr("Đẩy lên trên cùng (Bring to Front)"))
+        send_back = menu.addAction(tr("Đẩy xuống dưới cùng (Send to Back)"))
         action = menu.exec(self.mapToGlobal(pos))
         if action == edit_inline:
             self.app.open_inline_editor(target_block)
@@ -228,19 +229,19 @@ class MangaCanvas(QLabel):
             self.app.save_undo()
             target_block.text_render_mode = 0
             self.app.block_list_panel.update_blocks(self.app.ocr_blocks)
-            self.app.show_toast("Chế độ: Luôn hiển thị (nằm trên mask)", "#3498db")
+            self.app.show_toast(tr("Chế độ: Luôn hiển thị (nằm trên mask)"), "#3498db")
             self.app.update_display()
         elif action == mode_outside:
             self.app.save_undo()
             target_block.text_render_mode = 1
             self.app.block_list_panel.update_blocks(self.app.ocr_blocks)
-            self.app.show_toast("Chế độ: Chỉ ngoài mask (che phần trong)", "#3498db")
+            self.app.show_toast(tr("Chế độ: Chỉ ngoài mask (che phần trong)"), "#3498db")
             self.app.update_display()
         elif action == mode_inside:
             self.app.save_undo()
             target_block.text_render_mode = 2
             self.app.block_list_panel.update_blocks(self.app.ocr_blocks)
-            self.app.show_toast("Chế độ: Chỉ trong mask (che phần ngoài)", "#3498db")
+            self.app.show_toast(tr("Chế độ: Chỉ trong mask (che phần ngoài)"), "#3498db")
             self.app.update_display()
         elif action == bring_front:
             self.app.save_undo()

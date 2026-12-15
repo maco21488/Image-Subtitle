@@ -1,4 +1,5 @@
 """Right-hand edit pane for the reader, laid out like the editor's properties panel, with live preview."""
+from .i18n import tr
 from PyQt6.QtCore import QSettings, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QIcon, QPixmap, QTextBlockFormat, QTextCharFormat, QTextCursor, QTextDocument
 from PyQt6.QtWidgets import (
@@ -16,11 +17,11 @@ PALETTE = (
     "#980000", "#FF0000", "#FF9900", "#FFFF00", "#00FF00", "#00FFFF", "#4A86E8", "#0000FF", "#9900FF", "#FF00FF",
     "#E6B8AF", "#F4CCCC", "#FCE5CD", "#FFF2CC", "#D9EAD3", "#D0E0E3", "#C9DAF8", "#CFE2F3", "#D9D2E9", "#EAD1DC",
 )
-H_ALIGNS = (("left", "Căn trái"), ("center", "Căn giữa"), ("right", "Căn phải"), ("justify", "Căn đều"))
-V_ALIGNS = (("top", "Căn trên"), ("center", "Căn giữa theo chiều dọc"), ("bottom", "Căn dưới"))
+H_ALIGNS = (("left", tr("Căn trái")), ("center", tr("Căn giữa")), ("right", tr("Căn phải")), ("justify", tr("Căn đều")))
+V_ALIGNS = (("top", tr("Căn trên")), ("center", tr("Căn giữa theo chiều dọc")), ("bottom", tr("Căn dưới")))
 SHAPES = ("rectangle", "rounded_rectangle", "ellipse")
 WARPS = ("none", "arc", "flag", "bulge", "twist", "wave")
-SLOT_NAMES = ("Gốc", "Dịch 1", "Dịch 2")
+SLOT_NAMES = (tr("Gốc"), tr("Dịch 1"), tr("Dịch 2"))
 _QT_ALIGN = {
     "left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignCenter,
     "right": Qt.AlignmentFlag.AlignRight, "justify": Qt.AlignmentFlag.AlignJustify,
@@ -78,7 +79,7 @@ class ColorButton(QPushButton):
             self.setIcon(QIcon())
             self.setText("∅")
             self.setStyleSheet("QPushButton { border: 1px dashed #888; border-radius: 2px; }")
-            set_tip(self, self._title, desc="Trong suốt")
+            set_tip(self, self._title, desc=tr("Trong suốt"))
             return
         swatch = QPixmap(16, 16)
         swatch.fill(QColor(value))
@@ -104,11 +105,11 @@ class ColorButton(QPushButton):
             swatch.clicked.connect(lambda _=False, c=hex_color: self._pick(menu, c))
             grid.addWidget(swatch, index // 10, index % 10)
         root.addLayout(grid)
-        more = QPushButton("Thêm màu…")
+        more = QPushButton(tr("Thêm màu…"))
         more.clicked.connect(lambda: self._pick_custom(menu))
         root.addWidget(more)
         if self._allow_transparent:
-            clear = QPushButton("Trong suốt")
+            clear = QPushButton(tr("Trong suốt"))
             clear.clicked.connect(lambda: self._pick(menu, TRANSPARENT_MASK_COLOR))
             root.addWidget(clear)
         action = QWidgetAction(menu)
@@ -211,14 +212,14 @@ class ReaderEditPanel(QFrame):
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(0)
         sections = (
-            ("Nội dung", self._build_content(), True),
-            ("Văn bản", self._build_text(), True),
-            ("Nền", self._build_background(), True),
-            ("Viền", self._build_outline(), False),
+            (tr("Nội dung"), self._build_content(), True),
+            (tr("Văn bản"), self._build_text(), True),
+            (tr("Nền"), self._build_background(), True),
+            (tr("Viền"), self._build_outline(), False),
             ("Glow", self._build_glow(), False),
-            ("Biến dạng chữ", self._build_warp(), False),
+            (tr("Biến dạng chữ"), self._build_warp(), False),
             ("Mask", self._build_mask(), False),
-            ("Style đã lưu", self._build_presets(), False),
+            (tr("Style đã lưu"), self._build_presets(), False),
         )
         for title, content, expanded in sections:
             lay.addWidget(CollapsibleSection(title, content, expanded=expanded))
@@ -233,19 +234,19 @@ class ReaderEditPanel(QFrame):
         header = QHBoxLayout()
         header.setContentsMargins(8, 4, 4, 4)
         header.setSpacing(2)
-        self.title_label = QLabel("Thuộc tính textbox")
+        self.title_label = QLabel(tr("Thuộc tính textbox"))
         self.title_label.setStyleSheet("font-weight: 600; font-size: 13px;")
         header.addWidget(self.title_label, 1)
         for icon_name, title, target in (
-            ("delete_textbox", "Xoá textbox", "text"),
-            ("delete_mask", "Xoá mask", "mask"),
-            ("trash", "Xoá cả hai", "both"),
+            ("delete_textbox", tr("Xoá textbox"), "text"),
+            ("delete_mask", tr("Xoá mask"), "mask"),
+            ("trash", tr("Xoá cả hai"), "both"),
         ):
             header.addWidget(tool_button(
                 icon_name, title, lambda _=False, t=target: self.viewer.delete_selected(t),
-                desc="Textbox / mask của các khối đang chọn" if target != "both" else "Xoá hẳn khối đang chọn",
+                desc=tr("Textbox / mask của các khối đang chọn") if target != "both" else tr("Xoá hẳn khối đang chọn"),
             ))
-        header.addWidget(tool_button("chevron_right", "Đóng", self.close_pane, desc="Ẩn bảng thuộc tính"))
+        header.addWidget(tool_button("chevron_right", tr("Đóng"), self.close_pane, desc=tr("Ẩn bảng thuộc tính")))
         return header
 
     def _build_content(self):
@@ -262,21 +263,21 @@ class ReaderEditPanel(QFrame):
     def _build_text(self):
         self.font_combo = QFontComboBox()
         self.font_combo.setFontFilters(QFontComboBox.FontFilter.ScalableFonts)
-        set_tip(self.font_combo, "Phông chữ")
+        set_tip(self.font_combo, tr("Phông chữ"))
         self._prop(self.font_combo.currentFontChanged, "font", lambda b, v: setattr(b, "font_family", v.family()), True)
         self.size_spin = SliderSpin(12, 1, 500, " pt")
-        set_tip(self.size_spin, "Cỡ chữ")
+        set_tip(self.size_spin, tr("Cỡ chữ"))
         self._prop(self.size_spin.valueChanged, "size", lambda b, v: b.set_font_size(self.slot, v), True)
 
-        self.bold_btn = _toggle("B", "In đậm", bold=True)
-        self.italic_btn = _toggle("I", "In nghiêng", italic=True)
-        self.underline_btn = _toggle("U", "Gạch chân", underline=True)
+        self.bold_btn = _toggle("B", tr("In đậm"), bold=True)
+        self.italic_btn = _toggle("I", tr("In nghiêng"), italic=True)
+        self.underline_btn = _toggle("U", tr("Gạch chân"), underline=True)
         self._prop(self.bold_btn.toggled, "bold", lambda b, v: setattr(b, "font_bold", bool(v)), True)
         self._prop(self.italic_btn.toggled, "italic", lambda b, v: setattr(b, "font_italic", bool(v)), True)
         self._prop(self.underline_btn.toggled, "underline", lambda b, v: setattr(b, "font_underline", bool(v)), True)
-        self.vertical_btn = tool_button("vertical_text", "Chữ dọc", checkable=True)
+        self.vertical_btn = tool_button("vertical_text", tr("Chữ dọc"), checkable=True)
         self._prop(self.vertical_btn.toggled, "vertical", self._set_vertical)
-        self.text_color_btn = ColorButton("Màu chữ")
+        self.text_color_btn = ColorButton(tr("Màu chữ"))
         self._prop(self.text_color_btn.colorPicked, "text_color", lambda b, v: setattr(b, "text_color", QColor(v)))
         style_row = hbox(self.bold_btn, self.italic_btn, self.underline_btn, self.vertical_btn, self.text_color_btn, stretch=True)
 
@@ -295,22 +296,22 @@ class ReaderEditPanel(QFrame):
             self._v_align_group.addButton(btn)
             self.v_align_btns[kind] = btn
         return _form([
-            ("Phông", self.font_combo),
-            ("Cỡ chữ", self.size_spin),
-            ("Kiểu", style_row),
-            ("Căn ngang", hbox(*self.h_align_btns.values(), stretch=True)),
-            ("Căn dọc", hbox(*self.v_align_btns.values(), stretch=True)),
+            (tr("Phông"), self.font_combo),
+            (tr("Cỡ chữ"), self.size_spin),
+            (tr("Kiểu"), style_row),
+            (tr("Căn ngang"), hbox(*self.h_align_btns.values(), stretch=True)),
+            (tr("Căn dọc"), hbox(*self.v_align_btns.values(), stretch=True)),
         ])
 
     def _build_background(self):
         self.bg_combo = QComboBox()
-        self.bg_combo.addItems(["Trong suốt", "Có màu nền"])
+        self.bg_combo.addItems([tr("Trong suốt"), tr("Có màu nền")])
         self._prop(self.bg_combo.currentIndexChanged, "bg", lambda b, v: setattr(b, "background_transparent", v == 0))
         self.bg_combo.currentIndexChanged.connect(lambda _: self._update_enabled())
-        self.bg_color_btn = ColorButton("Màu nền")
+        self.bg_color_btn = ColorButton(tr("Màu nền"))
         self.bg_color_btn.colorPicked.connect(self._on_bg_color)
         self.shape_combo = QComboBox()
-        self.shape_combo.addItems(["Chữ nhật", "Bo góc", "Elip"])
+        self.shape_combo.addItems([tr("Chữ nhật"), tr("Bo góc"), "Elip"])
         self._prop(self.shape_combo.currentIndexChanged, "shape", lambda b, v: setattr(b, "shape", SHAPES[v]))
         self.shape_combo.currentIndexChanged.connect(lambda _: self._update_enabled())
         self.opacity_spin = SliderSpin(100, 0, 100, "%")
@@ -318,62 +319,62 @@ class ReaderEditPanel(QFrame):
         self.radius_spin = SliderSpin(10, 0, 100, " px")
         self._prop(self.radius_spin.valueChanged, "radius", lambda b, v: setattr(b, "corner_radius", int(v)))
         return _form([
-            ("Kiểu nền", hbox(self.bg_combo, self.bg_color_btn)),
-            ("Hình dạng", self.shape_combo),
-            ("Độ mờ", self.opacity_spin),
-            ("Bo góc", self.radius_spin),
+            (tr("Kiểu nền"), hbox(self.bg_combo, self.bg_color_btn)),
+            (tr("Hình dạng"), self.shape_combo),
+            (tr("Độ mờ"), self.opacity_spin),
+            (tr("Bo góc"), self.radius_spin),
         ])
 
     def _build_outline(self):
-        self.outline_btn = tool_button("check", "Bật viền", checkable=True, text="Bật viền")
+        self.outline_btn = tool_button("check", tr("Bật viền"), checkable=True, text=tr("Bật viền"))
         self._prop(self.outline_btn.toggled, "outline", lambda b, v: setattr(b, "has_outline", bool(v)))
         self.outline_btn.toggled.connect(lambda _: self._update_enabled())
-        self.outline_color_btn = ColorButton("Màu viền")
+        self.outline_color_btn = ColorButton(tr("Màu viền"))
         self._prop(self.outline_color_btn.colorPicked, "outline_color", lambda b, v: setattr(b, "outline_color", QColor(v)))
         self.outline_spin = SliderSpin(4, 1, 50, " px")
         self._prop(self.outline_spin.valueChanged, "outline_w", lambda b, v: setattr(b, "outline_thickness", int(v)))
         return _form([
             (None, hbox(self.outline_btn, self.outline_color_btn, stretch=True)),
-            ("Độ dày", self.outline_spin),
+            (tr("Độ dày"), self.outline_spin),
         ])
 
     def _build_glow(self):
-        self.glow_btn = tool_button("check", "Bật glow", checkable=True, text="Bật glow")
+        self.glow_btn = tool_button("check", tr("Bật glow"), checkable=True, text=tr("Bật glow"))
         self._prop(self.glow_btn.toggled, "glow", lambda b, v: setattr(b, "has_glow", bool(v)))
         self.glow_btn.toggled.connect(lambda _: self._update_enabled())
-        self.glow_color_btn = ColorButton("Màu glow")
+        self.glow_color_btn = ColorButton(tr("Màu glow"))
         self._prop(self.glow_color_btn.colorPicked, "glow_color", lambda b, v: setattr(b, "glow_color", QColor(v)))
         self.glow_spin = SliderSpin(10, 1, 100, " px")
         self._prop(self.glow_spin.valueChanged, "glow_w", lambda b, v: setattr(b, "glow_thickness", int(v)))
         return _form([
             (None, hbox(self.glow_btn, self.glow_color_btn, stretch=True)),
-            ("Độ lan", self.glow_spin),
+            (tr("Độ lan"), self.glow_spin),
         ])
 
     def _build_warp(self):
         self.warp_combo = QComboBox()
-        self.warp_combo.addItems(["Không", "Arc", "Flag", "Bulge", "Twist", "Wave"])
+        self.warp_combo.addItems([tr("Không"), "Arc", "Flag", "Bulge", "Twist", "Wave"])
         self._prop(self.warp_combo.currentIndexChanged, "warp", lambda b, v: setattr(b, "warp_type", WARPS[v]))
         self.warp_combo.currentIndexChanged.connect(lambda _: self._update_enabled())
         self.warp_spin = SliderSpin(0, -100, 100, "%")
         self._prop(self.warp_spin.valueChanged, "warp_amount", lambda b, v: setattr(b, "warp_amount", int(v)))
-        return _form([("Kiểu", self.warp_combo), ("Mức", self.warp_spin)])
+        return _form([(tr("Kiểu"), self.warp_combo), (tr("Mức"), self.warp_spin)])
 
     def _build_mask(self):
-        self.mask_color_btn = ColorButton("Màu mask", allow_transparent=True)
+        self.mask_color_btn = ColorButton(tr("Màu mask"), allow_transparent=True)
         self._prop(
             self.mask_color_btn.colorPicked, "mask_color",
             lambda b, v: setattr(b, "mask_fill_color", normalize_mask_fill_color(v)),
         )
         self.render_combo = QComboBox()
-        self.render_combo.addItems(["Luôn hiển thị", "Chỉ ngoài mask", "Chỉ trong mask"])
-        set_tip(self.render_combo, "Cách hiển thị chữ so với mask")
+        self.render_combo.addItems([tr("Luôn hiển thị"), tr("Chỉ ngoài mask"), tr("Chỉ trong mask")])
+        set_tip(self.render_combo, tr("Cách hiển thị chữ so với mask"))
         self._prop(self.render_combo.currentIndexChanged, "render", lambda b, v: setattr(b, "text_render_mode", int(v)))
-        return _form([("Màu mask", hbox(self.mask_color_btn, stretch=True)), ("Hiển thị", self.render_combo)])
+        return _form([(tr("Màu mask"), hbox(self.mask_color_btn, stretch=True)), (tr("Hiển thị"), self.render_combo)])
 
     def _build_presets(self):
         self.preset_combo = QComboBox()
-        set_tip(self.preset_combo, "Style đã lưu từ Manga Editor", desc="Chọn để áp dụng cho các textbox đang chọn")
+        set_tip(self.preset_combo, tr("Style đã lưu từ Manga Editor"), desc=tr("Chọn để áp dụng cho các textbox đang chọn"))
         self.preset_combo.activated.connect(self._on_preset_activated)
         return _form([(None, self.preset_combo)])
 
@@ -411,7 +412,7 @@ class ReaderEditPanel(QFrame):
             count = len(self.targets)
             name = SLOT_NAMES[self.slot] if 0 <= self.slot < len(SLOT_NAMES) else ""
             self.title_label.setText(
-                f"Thuộc tính textbox ({name})" if count == 1 else f"Thuộc tính {count} textbox ({name})"
+                tr("Thuộc tính textbox ({0})").format(name) if count == 1 else tr("Thuộc tính {0} textbox ({1})").format(count, name)
             )
             self._load_text(block, count == 1)
             self.font_combo.setCurrentFont(QFont(block.font_family))
@@ -449,7 +450,7 @@ class ReaderEditPanel(QFrame):
         self.text_edit.setEnabled(editable)
         if not editable:
             self.text_edit.setPlainText("")
-            self.text_edit.setPlaceholderText("Chọn một textbox để sửa nội dung")
+            self.text_edit.setPlaceholderText(tr("Chọn một textbox để sửa nội dung"))
             return
         self.text_edit.setPlaceholderText("")
         html = block.html_text.get(self.slot) if isinstance(block.html_text, dict) else None
@@ -482,7 +483,7 @@ class ReaderEditPanel(QFrame):
 
     def _reload_presets(self):
         self.preset_combo.clear()
-        self.preset_combo.addItem("Chọn style…")
+        self.preset_combo.addItem(tr("Chọn style…"))
         settings = QSettings("MyMangaTool", "MangaEditor")
         self.preset_combo.addItems(list(settings.value("saved_styles", {}, type=dict).keys()))
 

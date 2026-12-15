@@ -16,6 +16,21 @@ APP = QApplication.instance() or QApplication([])
 
 
 class TextOpacityDataTests(unittest.TestCase):
+    def test_justify_alignment_reaches_the_document(self):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QFont, QTextDocument
+
+        expected = {
+            "left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignCenter,
+            "right": Qt.AlignmentFlag.AlignRight, "justify": Qt.AlignmentFlag.AlignJustify,
+        }
+        for h_align, flag in expected.items():
+            block = TextBlock(QRectF(0, 0, 160, 90), "one two three four five six")
+            block.h_align = h_align
+            doc = QTextDocument()
+            text_layout.configure_document(doc, block, QFont("Arial", 18))
+            self.assertEqual(doc.defaultTextOption().alignment(), flag, h_align)
+
     def test_opacity_is_saved_and_read_back(self):
         block = TextBlock(QRectF(0, 0, 50, 20), "x")
         self.assertEqual(block.to_dict()["text_opacity"], 1.0)

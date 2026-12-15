@@ -29,8 +29,11 @@ class OutputOptions:
     paper: Optional[QPageSize] = None  # None: the printer's own paper, or (PDF) a page as large as the picture
     orientation: str = "auto"  # auto | portrait | landscape
     margin_mm: float = 5.0
-    scale_mode: str = "fit"  # fit | fill | actual | percent
+    scale_mode: str = "fit"  # fit | fill | actual | percent | size
     percent: float = 100.0  # of the actual size
+    width_mm: float = 0.0  # printed size of the picture for scale_mode "size"; 0 leaves that side to the picture's ratio
+    height_mm: float = 0.0
+    size_fit: str = "fit"  # with both sides given: fit (keep the ratio) | stretch (fill both)
     dpi: int = 150  # resolution of the picture on paper for actual size, percent and PDF pages sized by the picture
     max_image_dpi: int = 0  # 0 keeps the picture at full resolution
     align: str = "center"  # center | topleft
@@ -50,29 +53,31 @@ def page_pixmap(app, path):
     return load_pixmap(path)
 
 
-def paint_page(app, painter, path, blocks, scale, show_masks=True, show_text=True, max_ppi=0, device_dpi=None):
-    """Paint one page onto `painter` (origin at its top-left) at `scale` device dots per image pixel.
+def paint_page(app, painter, path, blocks, scale, show_masks=True, show_text=True, max_ppi=0, device_dpi=None, scale_y=None):
+    """Paint one page onto `painter` (origin at its top-left) at `scale` device dots per image pixel (`scale_y` when stretched).
 
     With `max_ppi` the picture is reduced when it would print finer than that many pixels per inch.
     """
     pixmap = page_pixmap(app, path)
     if pixmap.isNull():
         return False
+    scale_y = scale if scale_y is None else scale_y
     saved = (app.ocr_blocks, app.pixmap, app.image_path, app._inpaint_cache, app._vector_scale)
-    app.ocr_blocks, app.pixmap, app.image_path, app._inpaint_cache, app._vector_scale = blocks, pixmap, path, None, scale
+    app.ocr_blocks, app.pixmap, app.image_path, app._inpaint_cache = blocks, pixmap, path, None
+    app._vector_scale = max(scale, scale_y)
     painter.save()
     try:
         painter.setRenderHints(
             QPainter.RenderHint.Antialiasing | QPainter.RenderHint.TextAntialiasing | QPainter.RenderHint.SmoothPixmapTransform
         )
-        painter.scale(scale, scale)
+        painter.scale(scale, scale_y)
         picture = pixmap
         if max_ppi and device_dpi:
-            ppi = device_dpi / scale
-            if ppi > max_ppi * 1.05:
-                factor = max_ppi / ppi
+            keep_x = min(1.0, max_ppi * scale / device_dpi)
+            keep_y = min(1.0, max_ppi * scale_y / device_dpi)
+            if min(keep_x, keep_y) < 1 / 1.05:
                 picture = pixmap.scaled(
-                    max(1, round(pixmap.width() * factor)), max(1, round(pixmap.height() * factor)),
+                    max(1, round(pixmap.width() * keep_x)), max(1, round(pixmap.height() * keep_y)),
                     Qt.AspectRatioMode.IgnoreAspectRatio, Qt.TransformationMode.SmoothTransformation,
                 )
         painter.drawPixmap(QRectF(0, 0, pixmap.width(), pixmap.height()), picture, QRectF(picture.rect()))
@@ -107,22 +112,57 @@ def cell_rects(sheet, per_sheet, rtl, gap):
     return cells
 
 
-def placement(size, cell, opts, device_dpi, mode=None):
-    """(scale, top-left) of a page of `size` pixels inside `cell`; scale is device dots per image pixel."""
+def target_scales(size, opts, device_dpi):
+    """(sx, sy) device dots per image pixel for the printed size in `opts`, or None when no size was entered."""
+    width, height = float(size.width()), float(size.height())
+    want_w = max(0.0, opts.width_mm) / MM_PER_INCH * device_dpi
+    want_h = max(0.0, opts.height_mm) / MM_PER_INCH * device_dpi
+    if want_w > 0 and want_h > 0:
+        sx, sy = want_w / width, want_h / height
+        return (sx, sy) if opts.size_fit == "stretch" else (min(sx, sy),) * 2
+    if want_w > 0:
+        return (want_w / width,) * 2
+    if want_h > 0:
+        return (want_h / height,) * 2
+    return None
+
+
+def printed_size(size, opts):
+    """((width mm, height mm), (dpi across, dpi down)) of a page of `size` pixels in the "size" mode, or None without a size."""
+    scales = target_scales(size, opts, MM_PER_INCH)  # at 25.4 dots per inch one dot is one millimetre
+    if scales is None:
+        return None
+    sx, sy = scales
+    return (size.width() * sx, size.height() * sy), (MM_PER_INCH / sx, MM_PER_INCH / sy)
+
+
+def placement_xy(size, cell, opts, device_dpi, mode=None):
+    """(sx, sy, top-left) of a page of `size` pixels inside `cell`; sx and sy are device dots per image pixel."""
     width, height = float(size.width()), float(size.height())
     mode = mode or opts.scale_mode
     actual = device_dpi / max(1.0, float(opts.dpi))
-    if mode == "fill":
-        scale = max(cell.width() / width, cell.height() / height)
-    elif mode == "actual":
-        scale = actual
-    elif mode == "percent":
-        scale = actual * opts.percent / 100.0
+    scales = target_scales(size, opts, device_dpi) if mode == "size" else None
+    if scales is not None:
+        sx, sy = scales
     else:
-        scale = min(cell.width() / width, cell.height() / height)
+        if mode == "fill":
+            scale = max(cell.width() / width, cell.height() / height)
+        elif mode == "actual":
+            scale = actual
+        elif mode == "percent":
+            scale = actual * opts.percent / 100.0
+        else:
+            scale = min(cell.width() / width, cell.height() / height)
+        sx = sy = scale
     if opts.align == "topleft":
-        return scale, QPointF(cell.x(), cell.y())
-    return scale, QPointF(cell.x() + (cell.width() - width * scale) / 2, cell.y() + (cell.height() - height * scale) / 2)
+        return sx, sy, QPointF(cell.x(), cell.y())
+    return sx, sy, QPointF(cell.x() + (cell.width() - width * sx) / 2, cell.y() + (cell.height() - height * sy) / 2)
+
+
+def placement(size, cell, opts, device_dpi, mode=None):
+    """(scale, top-left) of a page of `size` pixels inside `cell`; scale is device dots per image pixel."""
+    sx, _sy, origin = placement_xy(size, cell, opts, device_dpi, mode)
+    return sx, origin
 
 
 def sheet_orientation(opts, sizes):
@@ -190,11 +230,13 @@ def run_job(app, pages, device, opts, progress=None, by_image=False):
                 sheet = sheet.adjusted(margin, margin, -margin, -margin)
             cells = cell_rects(sheet, per_sheet, opts.rtl, opts.gap_mm / MM_PER_INCH * resolution)
             for (path, blocks), size, cell in zip(group, sizes, cells):
-                scale, origin = placement(size, cell, opts, resolution, "actual" if by_image else None)
+                scale, scale_y, origin = placement_xy(size, cell, opts, resolution, "actual" if by_image else None)
                 painter.save()
                 painter.setClipRect(cell)
                 painter.translate(origin)
-                if paint_page(app, painter, path, blocks, scale, opts.show_masks, opts.show_text, opts.max_image_dpi, resolution):
+                if paint_page(
+                    app, painter, path, blocks, scale, opts.show_masks, opts.show_text, opts.max_image_dpi, resolution, scale_y,
+                ):
                     painted += 1
                 painter.restore()
     finally:

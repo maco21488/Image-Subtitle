@@ -1,5 +1,6 @@
 """Print / PDF dialog: every layout and printer option on the right, a live preview of the sheets on the left."""
 
+from .i18n import tr
 import json
 import os
 
@@ -11,7 +12,7 @@ from PyQt6.QtWidgets import (
     QLabel, QMessageBox, QProgressDialog, QPushButton, QRadioButton, QScrollArea, QSpinBox, QVBoxLayout, QWidget,
 )
 
-from .print_export import OutputOptions, configure_printer, export_pdf, print_pages, run_job
+from .print_export import GRIDS, OutputOptions, configure_printer, export_pdf, page_size, print_pages, printed_size, run_job
 
 PREVIEW_SHEETS = 12  # the preview draws at most this many sheets; printing and exporting always do every page
 SETTINGS_KEY = "print_dialog_state"
@@ -27,7 +28,7 @@ DUPLEX_NAMES = ("none", "long", "short")
 class PrintDialog(QDialog):
     def __init__(self, app, pages, current_index, show_masks=True, show_text=True, parent=None, printer=None):
         super().__init__(parent)
-        self.setWindowTitle("In / Xuất PDF vector")
+        self.setWindowTitle(tr("In / Xuất PDF vector"))
         self.resize(1180, 760)
         self._app = app
         self._pages = list(pages)
@@ -57,8 +58,8 @@ class PrintDialog(QDialog):
 
         bar = QHBoxLayout()
         for text, tip, slot in (
-            ("−", "Thu nhỏ", self.preview.zoomOut), ("+", "Phóng to", self.preview.zoomIn),
-            ("Vừa trang", "Xem cả tờ giấy", self.preview.fitInView), ("Vừa ngang", "Vừa chiều ngang", self.preview.fitToWidth),
+            ("−", tr("Thu nhỏ"), self.preview.zoomOut), ("+", tr("Phóng to"), self.preview.zoomIn),
+            (tr("Vừa trang"), tr("Xem cả tờ giấy"), self.preview.fitInView), (tr("Vừa ngang"), tr("Vừa chiều ngang"), self.preview.fitToWidth),
         ):
             button = QPushButton(text)
             button.setToolTip(tip)
@@ -66,7 +67,7 @@ class PrintDialog(QDialog):
             button.clicked.connect(lambda _checked=False, slot=slot: slot())
             bar.addWidget(button)
         self.view_combo = QComboBox()
-        self.view_combo.addItems(["Một tờ", "Hai tờ", "Tất cả các tờ"])
+        self.view_combo.addItems([tr("Một tờ"), tr("Hai tờ"), tr("Tất cả các tờ")])
         self.view_combo.currentIndexChanged.connect(self._on_view_mode)
         bar.addWidget(self.view_combo)
         bar.addStretch()
@@ -75,7 +76,7 @@ class PrintDialog(QDialog):
         self.sheet_spin.setKeyboardTracking(False)
         self.sheet_spin.valueChanged.connect(self.preview.setCurrentPage)
         self.sheet_label = QLabel("/ 0")
-        bar.addWidget(QLabel("Tờ"))
+        bar.addWidget(QLabel(tr("Tờ")))
         bar.addWidget(self.sheet_spin)
         bar.addWidget(self.sheet_label)
         side.addLayout(bar)
@@ -91,69 +92,79 @@ class PrintDialog(QDialog):
         layout = QVBoxLayout(panel)
 
         # Destination
-        box = QGroupBox("Đích")
+        box = QGroupBox(tr("Đích"))
         form = QFormLayout(box)
         self.dest_combo = QComboBox()
         form.addRow(self.dest_combo)
         layout.addWidget(box)
 
         # Paper
-        box = QGroupBox("Giấy")
+        box = QGroupBox(tr("Giấy"))
         form = QFormLayout(box)
         self.paper_combo = QComboBox()
         self.orientation_combo = QComboBox()
-        self.orientation_combo.addItems(["Tự động theo trang", "Dọc", "Ngang"])
+        self.orientation_combo.addItems([tr("Tự động theo trang"), tr("Dọc"), "Ngang"])
         self.margin_spin = QDoubleSpinBox()
         self.margin_spin.setRange(0, 50)
         self.margin_spin.setValue(5)
         self.margin_spin.setSuffix(" mm")
-        form.addRow("Khổ giấy", self.paper_combo)
-        form.addRow("Hướng giấy", self.orientation_combo)
-        form.addRow("Lề", self.margin_spin)
+        form.addRow(tr("Khổ giấy"), self.paper_combo)
+        form.addRow(tr("Hướng giấy"), self.orientation_combo)
+        form.addRow(tr("Lề"), self.margin_spin)
         layout.addWidget(box)
 
         # Layout
-        box = QGroupBox("Bố cục")
+        box = QGroupBox(tr("Bố cục"))
         form = QFormLayout(box)
         self.scale_combo = QComboBox()
-        self.scale_combo.addItem("Vừa trang", "fit")
-        self.scale_combo.addItem("Lấp đầy trang (cắt phần thừa)", "fill")
-        self.scale_combo.addItem("Kích thước thật (theo DPI)", "actual")
-        self.scale_combo.addItem("Tỉ lệ tuỳ chỉnh (% kích thước thật)", "percent")
+        self.scale_combo.addItem(tr("Vừa trang"), "fit")
+        self.scale_combo.addItem(tr("Lấp đầy trang (cắt phần thừa)"), "fill")
+        self.scale_combo.addItem(tr("Kích thước thật (theo DPI)"), "actual")
+        self.scale_combo.addItem(tr("Tỉ lệ tuỳ chỉnh (% kích thước thật)"), "percent")
+        self.scale_combo.addItem(tr("Kích thước in theo mm"), "size")
         self.percent_spin = QSpinBox()
         self.percent_spin.setRange(10, 400)
         self.percent_spin.setValue(100)
         self.percent_spin.setSuffix(" %")
+        self.width_spin = self._size_spin(tr("Chiều rộng của ảnh in ra; Để 'Tự động' thì tính theo chiều cao và tỉ lệ gốc."))
+        self.height_spin = self._size_spin(tr("Chiều cao của ảnh in ra; Để 'Tự động' thì tính theo chiều rộng và tỉ lệ gốc."))
+        self.size_fit_combo = QComboBox()
+        self.size_fit_combo.addItems([tr("Vừa khung (giữ tỉ lệ gốc)"), tr("Kéo giãn cho khớp cả hai chiều")])
+        self.size_info = QLabel()
+        self.size_info.setWordWrap(True)
         self.dpi_spin = QSpinBox()
         self.dpi_spin.setRange(50, 1200)
         self.dpi_spin.setValue(150)
         self.dpi_spin.setSingleStep(25)
         self.dpi_spin.setSuffix(" dpi")
         self.dpi_spin.setToolTip(
-            "Độ phân giải của ảnh trên giấy: quyết định kích thước thật khi in, và kích thước trang PDF khi để "
-            "'Theo kích thước ảnh'."
+            tr("Độ phân giải của ảnh trên giấy: quyết định kích thước thật khi in, và kích thước trang PDF khi để 'Theo kích thước ảnh'.")
         )
         self.align_combo = QComboBox()
-        self.align_combo.addItems(["Giữa", "Góc trên trái"])
+        self.align_combo.addItems([tr("Giữa"), tr("Góc trên trái")])
         self.nup_combo = QComboBox()
         for count in (1, 2, 4):
-            self.nup_combo.addItem(f"{count} trang / tờ" if count > 1 else "1 trang / tờ", count)
-        self.rtl_check = QCheckBox("Đọc từ phải sang trái")
+            self.nup_combo.addItem(tr("{0} trang / tờ").format(count) if count > 1 else tr("1 trang / tờ"), count)
+        self.rtl_check = QCheckBox(tr("Đọc từ phải sang trái"))
         self.rtl_check.setChecked(bool(getattr(self._app, "read_right_to_left", False)))
-        form.addRow("Tỉ lệ", self.scale_combo)
+        form.addRow(tr("Tỉ lệ"), self.scale_combo)
         form.addRow("", self.percent_spin)
-        form.addRow("DPI ảnh", self.dpi_spin)
-        form.addRow("Căn", self.align_combo)
-        form.addRow("Số trang trên tờ", self.nup_combo)
+        form.addRow(tr("Rộng"), self.width_spin)
+        form.addRow("Cao", self.height_spin)
+        form.addRow(tr("Khi nhập cả hai"), self.size_fit_combo)
+        form.addRow(self.size_info)
+        form.addRow(tr("DPI ảnh"), self.dpi_spin)
+        form.addRow(tr("Căn"), self.align_combo)
+        form.addRow(tr("Số trang trên tờ"), self.nup_combo)
         form.addRow("", self.rtl_check)
         layout.addWidget(box)
 
         # Pages
         box = QGroupBox("Trang")
         column = QVBoxLayout(box)
-        self.current_radio = QRadioButton(f"Trang đang xem ({self._current + 1})")
-        self.all_radio = QRadioButton(f"Tất cả {len(self._pages)} trang")
-        self.range_radio = QRadioButton("Từ trang")
+        self.current_radio = QRadioButton(tr("Trang đang xem ({0})").format(self._current + 1))
+        self.all_radio = QRadioButton(tr("Tất cả {0} trang").format(len(self._pages)))
+        self.range_radio = QRadioButton(tr("Từ trang"))
         self.current_radio.setChecked(True)
         self.from_spin, self.to_spin = QSpinBox(), QSpinBox()
         for spin, value in ((self.from_spin, 1), (self.to_spin, max(1, len(self._pages)))):
@@ -163,7 +174,7 @@ class PrintDialog(QDialog):
         range_row = QHBoxLayout()
         range_row.addWidget(self.range_radio)
         range_row.addWidget(self.from_spin)
-        range_row.addWidget(QLabel("đến"))
+        range_row.addWidget(QLabel(tr("đến")))
         range_row.addWidget(self.to_spin)
         range_row.addStretch()
         self.masks_check = QCheckBox("In mask")
@@ -178,29 +189,29 @@ class PrintDialog(QDialog):
         layout.addWidget(box)
 
         # Printer
-        self.printer_box = QGroupBox("Chất lượng và máy in")
+        self.printer_box = QGroupBox(tr("Chất lượng và máy in"))
         form = QFormLayout(self.printer_box)
         self.image_dpi_combo = QComboBox()
-        self.image_dpi_combo.addItem("Giữ nguyên độ phân giải ảnh", 0)
+        self.image_dpi_combo.addItem(tr("Giữ nguyên độ phân giải ảnh"), 0)
         for dpi in (150, 200, 300, 600):
-            self.image_dpi_combo.addItem(f"Giảm ảnh xuống tối đa {dpi} dpi", dpi)
+            self.image_dpi_combo.addItem(tr("Giảm ảnh xuống tối đa {0} dpi").format(dpi), dpi)
         self.color_combo = QComboBox()
-        self.color_combo.addItems(["Màu", "Đen trắng"])
+        self.color_combo.addItems([tr("Màu"), tr("Đen trắng")])
         self.copies_spin = QSpinBox()
         self.copies_spin.setRange(1, 99)
-        self.collate_check = QCheckBox("Sắp xếp từng bộ")
+        self.collate_check = QCheckBox(tr("Sắp xếp từng bộ"))
         self.collate_check.setChecked(True)
         self.duplex_combo = QComboBox()
-        self.duplex_combo.addItems(["In một mặt", "In hai mặt (lật cạnh dài)", "In hai mặt (lật cạnh ngắn)"])
-        self.advanced_btn = QPushButton("Tuỳ chọn riêng của máy in…")
+        self.duplex_combo.addItems([tr("In một mặt"), tr("In hai mặt (lật cạnh dài)"), tr("In hai mặt (lật cạnh ngắn)")])
+        self.advanced_btn = QPushButton(tr("Tuỳ chọn riêng của máy in…"))
         self.advanced_btn.setAutoDefault(False)
-        self.advanced_btn.setToolTip("Mở hộp thoại in của hệ thống: khay giấy, chất lượng, loại giấy…")
+        self.advanced_btn.setToolTip(tr("Mở hộp thoại in của hệ thống: khay giấy, chất lượng, loại giấy…"))
         self.advanced_btn.clicked.connect(self._open_system_dialog)
-        form.addRow("Ảnh", self.image_dpi_combo)
-        form.addRow("Màu", self.color_combo)
-        form.addRow("Số bản", self.copies_spin)
+        form.addRow(tr("Ảnh"), self.image_dpi_combo)
+        form.addRow(tr("Màu"), self.color_combo)
+        form.addRow(tr("Số bản"), self.copies_spin)
         form.addRow("", self.collate_check)
-        form.addRow("Hai mặt", self.duplex_combo)
+        form.addRow(tr("Hai mặt"), self.duplex_combo)
         form.addRow(self.advanced_btn)
         layout.addWidget(self.printer_box)
         layout.addStretch()
@@ -209,7 +220,7 @@ class PrintDialog(QDialog):
         self.run_btn = QPushButton("In")
         self.run_btn.setAutoDefault(False)  # Enter in a spin box must not start printing
         self.run_btn.clicked.connect(self._run)
-        close_btn = QPushButton("Đóng")
+        close_btn = QPushButton(tr("Đóng"))
         close_btn.setAutoDefault(False)
         close_btn.clicked.connect(self.reject)
         buttons.addStretch()
@@ -227,10 +238,13 @@ class PrintDialog(QDialog):
     def _connect_change_signals(self):
         for combo in (
             self.paper_combo, self.orientation_combo, self.scale_combo, self.align_combo, self.nup_combo,
-            self.image_dpi_combo, self.color_combo, self.duplex_combo,
+            self.image_dpi_combo, self.color_combo, self.duplex_combo, self.size_fit_combo,
         ):
             combo.currentIndexChanged.connect(self._schedule_preview)
-        for spin in (self.margin_spin, self.percent_spin, self.dpi_spin, self.from_spin, self.to_spin, self.copies_spin):
+        for spin in (
+            self.margin_spin, self.percent_spin, self.dpi_spin, self.from_spin, self.to_spin, self.copies_spin,
+            self.width_spin, self.height_spin,
+        ):
             spin.valueChanged.connect(self._schedule_preview)
         for check in (self.rtl_check, self.masks_check, self.text_check, self.collate_check):
             check.toggled.connect(self._schedule_preview)
@@ -243,7 +257,7 @@ class PrintDialog(QDialog):
     # ── Destination and paper ────────────────────────────────────────────
     def _fill_destinations(self):
         self.dest_combo.blockSignals(True)
-        self.dest_combo.addItem("Xuất file PDF vector", None)
+        self.dest_combo.addItem(tr("Xuất file PDF vector"), None)
         default = QPrinterInfo.defaultPrinterName()
         for name in QPrinterInfo.availablePrinterNames():
             self.dest_combo.addItem(name, name)
@@ -260,7 +274,7 @@ class PrintDialog(QDialog):
         previous = self.paper_combo.currentText()
         self.paper_combo.clear()
         self._paper_sizes = []
-        self.paper_combo.addItem("Mặc định của máy in" if printer_name else "Theo kích thước ảnh", None)
+        self.paper_combo.addItem(tr("Mặc định của máy in") if printer_name else tr("Theo kích thước ảnh"), None)
         sizes = []
         if printer_name:
             info = QPrinterInfo.printerInfo(printer_name)
@@ -285,7 +299,7 @@ class PrintDialog(QDialog):
             self._printer.setOutputFormat(QPrinter.OutputFormat.NativeFormat)
             self._printer.setPrinterName(name)
         self._fill_paper(name)
-        self.run_btn.setText("Xuất PDF…" if name is None else "In")
+        self.run_btn.setText(tr("Xuất PDF…") if name is None else "In")
         self._sync_enabled()
         self._schedule_preview()
 
@@ -303,6 +317,10 @@ class PrintDialog(QDialog):
             widget.setEnabled(not by_image)
         mode = self.scale_combo.currentData()
         self.percent_spin.setEnabled(not by_image and mode == "percent")
+        sized = not by_image and mode == "size"
+        self.width_spin.setEnabled(sized)
+        self.height_spin.setEnabled(sized)
+        self.size_fit_combo.setEnabled(sized and self.width_spin.value() > 0 and self.height_spin.value() > 0)
         self.dpi_spin.setEnabled(by_image or mode in ("actual", "percent"))
         self.rtl_check.setEnabled(not by_image and self.nup_combo.currentData() > 1)
 
@@ -317,6 +335,9 @@ class PrintDialog(QDialog):
             margin_mm=self.margin_spin.value(),
             scale_mode=self.scale_combo.currentData(),
             percent=float(self.percent_spin.value()),
+            width_mm=self.width_spin.value(),
+            height_mm=self.height_spin.value(),
+            size_fit=("fit", "stretch")[self.size_fit_combo.currentIndex()],
             dpi=self.dpi_spin.value(),
             max_image_dpi=int(self.image_dpi_combo.currentData()),
             align=("center", "topleft")[self.align_combo.currentIndex()],
@@ -336,8 +357,66 @@ class PrintDialog(QDialog):
             return self._pages[first - 1:last]
         return self._pages[self._current:self._current + 1]
 
-    # ── Preview ──────────────────────────────────────────────────────────
+    @staticmethod
+    def _size_spin(tip):
+        spin = QDoubleSpinBox()
+        spin.setRange(0, 5000)
+        spin.setDecimals(1)
+        spin.setSingleStep(5)
+        spin.setSuffix(" mm")
+        spin.setSpecialValueText(tr("Tự động"))
+        spin.setKeyboardTracking(False)
+        spin.setToolTip(tip)
+        return spin
+
+    def _update_size_info(self):
+        """Printed size and the DPI it gives, from the first selected page; warns when it does not fit the paper."""
+        opts = self._options()
+        pages = self.selected_pages()
+        self._sync_enabled()
+        if opts.scale_mode != "size" or self._by_image() or not pages:
+            self.size_info.clear()
+            return
+        size = page_size(self._app, pages[0][0])
+        result = printed_size(size, opts) if size.isValid() else None
+        if result is None:
+            self.size_info.setStyleSheet("color: #8a8a8a;")
+            self.size_info.setText(tr("Nhập chiều rộng và/hoặc chiều cao để tính DPI."))
+            return
+        (width, height), (dpi_x, dpi_y) = result
+        dpi = f"{dpi_x:.0f}" if abs(dpi_x - dpi_y) < 0.5 else f"{dpi_x:.0f} × {dpi_y:.0f}"
+        lines = [tr("In ra {0:.1f} × {1:.1f} mm = {2} DPI (ảnh gốc {3} × {4} px).").format(width, height, dpi, size.width(), size.height())]
+        warn = False
+        if min(dpi_x, dpi_y) < 150:
+            lines.append(tr("DPI thấp: ảnh in ra có thể bị vỡ hạt."))
+            warn = True
+        if self._exceeds_paper(opts, width, height):
+            lines.append(tr("Vượt quá vùng in của khổ giấy; phần thừa sẽ bị cắt."))
+            warn = True
+        if len(pages) > 1:
+            lines.append(tr("Tính theo trang đầu trong phạm vi đã chọn."))
+        self.size_info.setStyleSheet("color: #e67e22;" if warn else "color: #8a8a8a;")
+        self.size_info.setText("\n".join(lines))
+
+    @staticmethod
+    def _exceeds_paper(opts, width, height):
+        """True when a picture of width x height mm fits no cell of the sheet in any allowed orientation."""
+        if opts.paper is None:
+            return False
+        paper = opts.paper.size(QPageSize.Unit.Millimeter)
+        portrait, landscape = (paper.width(), paper.height()), (paper.height(), paper.width())
+        sheets = {"portrait": [portrait], "landscape": [landscape]}.get(opts.orientation, [portrait, landscape])
+        cols, rows = GRIDS[opts.per_sheet]
+        for sheet_w, sheet_h in sheets:
+            room_w = (sheet_w - 2 * opts.margin_mm - opts.gap_mm * (cols - 1)) / cols
+            room_h = (sheet_h - 2 * opts.margin_mm - opts.gap_mm * (rows - 1)) / rows
+            if width <= room_w + 0.5 and height <= room_h + 0.5:
+                return False
+        return True
+
+    # ── Preview ────────────────────────────────────────────────────────────────────
     def _schedule_preview(self, *_):
+        self._update_size_info()
         self._refresh.start()
 
     def _update_preview(self):
@@ -345,7 +424,7 @@ class PrintDialog(QDialog):
         pages = self.selected_pages()
         limit = PREVIEW_SHEETS * (1 if self._by_image() else opts.per_sheet)
         self.preview_note.setText(
-            f"Xem trước {limit} trang đầu trong {len(pages)} trang; khi in/xuất sẽ làm đủ."
+            tr("Xem trước {0} trang đầu trong {1} trang; khi in/xuất sẽ làm đủ.").format(limit, len(pages))
             if len(pages) > limit else ""
         )
         configure_printer(self._printer, opts)
@@ -386,18 +465,18 @@ class PrintDialog(QDialog):
     def _run(self):
         pages = self.selected_pages()
         if not pages:
-            QMessageBox.warning(self, "In / Xuất PDF", "Không có trang nào để xử lý.")
+            QMessageBox.warning(self, tr("In / Xuất PDF"), tr("Không có trang nào để xử lý."))
             return
         opts = self._options()
         to_pdf = self._destination() is None
         out_path = ""
         if to_pdf:
-            out_path, _ = QFileDialog.getSaveFileName(self, "Xuất PDF vector", self._default_pdf_name(), "PDF (*.pdf)")
+            out_path, _ = QFileDialog.getSaveFileName(self, tr("Xuất PDF vector"), self._default_pdf_name(), "PDF (*.pdf)")
             if not out_path:
                 return
             if not out_path.lower().endswith(".pdf"):
                 out_path += ".pdf"
-        progress = QProgressDialog("Đang xử lý các trang...", "Dừng", 0, len(pages), self)
+        progress = QProgressDialog(tr("Đang xử lý các trang..."), tr("Dừng"), 0, len(pages), self)
         progress.setWindowModality(Qt.WindowModality.WindowModal)
         progress.setMinimumDuration(400)
 
@@ -410,12 +489,12 @@ class PrintDialog(QDialog):
         try:
             if to_pdf:
                 count = export_pdf(self._app, pages, out_path, opts, step)
-                message = f"Đã xuất {count} trang PDF vector: {os.path.basename(out_path)}"
+                message = tr("Đã xuất {0} trang PDF vector: {1}").format(count, os.path.basename(out_path))
             else:
                 count = print_pages(self._app, pages, self._printer, opts, step)
-                message = f"Đã gửi {count} trang tới máy in {self._destination()}"
+                message = tr("Đã gửi {0} trang tới máy in {1}").format(count, self._destination())
         except Exception as exc:
-            QMessageBox.critical(self, "In / Xuất PDF", str(exc))
+            QMessageBox.critical(self, tr("In / Xuất PDF"), str(exc))
             return
         finally:
             progress.close()
@@ -437,6 +516,9 @@ class PrintDialog(QDialog):
             "margin": (self.margin_spin.value, self.margin_spin.setValue),
             "scale": (self.scale_combo.currentIndex, self.scale_combo.setCurrentIndex),
             "percent": (self.percent_spin.value, self.percent_spin.setValue),
+            "width_mm": (self.width_spin.value, self.width_spin.setValue),
+            "height_mm": (self.height_spin.value, self.height_spin.setValue),
+            "size_fit": (self.size_fit_combo.currentIndex, self.size_fit_combo.setCurrentIndex),
             "dpi": (self.dpi_spin.value, self.dpi_spin.setValue),
             "align": (self.align_combo.currentIndex, self.align_combo.setCurrentIndex),
             "nup": (self.nup_combo.currentIndex, self.nup_combo.setCurrentIndex),

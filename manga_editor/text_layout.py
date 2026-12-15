@@ -18,6 +18,8 @@ def alignment(block):
         return Qt.AlignmentFlag.AlignRight
     if h_align == "center":
         return Qt.AlignmentFlag.AlignCenter
+    if h_align == "justify":
+        return Qt.AlignmentFlag.AlignJustify
     return Qt.AlignmentFlag.AlignLeft
 
 

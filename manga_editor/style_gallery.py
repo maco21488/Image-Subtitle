@@ -1,5 +1,6 @@
 """Style gallery like Word's: every style shown as it looks, right-click to modify, rename or remove."""
 
+from .i18n import tr
 from PyQt6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PyQt6.QtWidgets import (
@@ -26,7 +27,7 @@ def hotkey_map_text(styles):
     """One line per hotkey: which style owns Ctrl+1..9 and Ctrl+0, or that it is free."""
     owners = hotkey_owners(styles)
     return "\n".join(
-        f"{hotkey_text(digit)}: {owners[digit]}" if digit in owners else f"{hotkey_text(digit)}: (trống)"
+        f"{hotkey_text(digit)}: {owners[digit]}" if digit in owners else tr("{0}: (trống)").format(hotkey_text(digit))
         for digit in HOTKEY_DIGITS
     )
 
@@ -153,7 +154,7 @@ def paint_style_sample(painter, rect, text, preset, caption=None, hotkey=None, p
 
 def style_caption(preset):
     data = normalized_style(preset)
-    size = f"{data['font_size']}pt" if applies_font_size(preset) else "cỡ tự động"
+    size = f"{data['font_size']}pt" if applies_font_size(preset) else tr("cỡ tự động")
     return f"{data['font_family']} · {size}"
 
 
@@ -225,15 +226,15 @@ class StyleGalleryPopup(QFrame):
                 grid.addWidget(tile, index // COLUMNS, index % COLUMNS)
             layout.addLayout(grid)
         else:
-            layout.addWidget(QLabel("Chưa có style nào. Chọn một textbox đã chỉnh đẹp rồi bấm “Tạo style…”."))
-        hint = QLabel("Chuột phải vào style để sửa, đổi tên hoặc xóa.\n" + hotkey_map_text(styles))
+            layout.addWidget(QLabel(tr("Chưa có style nào. Chọn một textbox đã chỉnh đẹp rồi bấm “Tạo style…”.")))
+        hint = QLabel(tr("Chuột phải vào style để sửa, đổi tên hoặc xóa.\n") + hotkey_map_text(styles))
         hint.setStyleSheet("color: #8a8a8f; font-size: 11px;")
         hint.setWordWrap(True)
         layout.addWidget(hint)
         line = QFrame()
         line.setFrameShape(QFrame.Shape.HLine)
         layout.addWidget(line)
-        create = QPushButton("Tạo style từ textbox đang chọn…")
+        create = QPushButton(tr("Tạo style từ textbox đang chọn…"))
         create.setFlat(True)
         create.clicked.connect(lambda: self._later(controller.create_style_from_selection))
         layout.addWidget(create)
@@ -247,13 +248,13 @@ class StyleGalleryPopup(QFrame):
 
     def _show_menu(self, name, global_pos):
         menu = QMenu(self)
-        update = menu.addAction(f"Cập nhật “{name}” theo textbox đang chọn")
+        update = menu.addAction(tr("Cập nhật “{0}” theo textbox đang chọn").format(name))
         update.setEnabled(self.controller.has_selection())
-        modify = menu.addAction("Chỉnh sửa style…")
-        select = menu.addAction("Chọn tất cả textbox dùng style này")
+        modify = menu.addAction(tr("Chỉnh sửa style…"))
+        select = menu.addAction(tr("Chọn tất cả textbox dùng style này"))
         menu.addSeparator()
-        rename = menu.addAction("Đổi tên…")
-        remove = menu.addAction("Xóa khỏi thư viện style")
+        rename = menu.addAction(tr("Đổi tên…"))
+        remove = menu.addAction(tr("Xóa khỏi thư viện style"))
         chosen = menu.exec(global_pos)
         actions = {
             update: self.controller.update_style_from_selection, modify: self.controller.modify_style,
@@ -302,19 +303,19 @@ class StyleEditDialog(QDialog):
 
         form = QFormLayout()
         self.name_edit = QLineEdit(name)
-        form.addRow("Tên style:", self.name_edit)
+        form.addRow(tr("Tên style:"), self.name_edit)
 
         self.hotkey_combo = QComboBox()
-        self.hotkey_combo.addItem("Không gán", None)
+        self.hotkey_combo.addItem(tr("Không gán"), None)
         owners = hotkey_owners(styles)
         for digit in HOTKEY_DIGITS:
             owner = owners.get(digit)
-            taken = f"  (đang gán: {owner})" if owner and owner != name else ""
+            taken = tr("  (đang gán: {0})").format(owner) if owner and owner != name else ""
             self.hotkey_combo.addItem(hotkey_text(digit) + taken, digit)
-        self.hotkey_combo.setToolTip("Chọn phím đang gán cho style khác thì phím đó chuyển sang style này")
+        self.hotkey_combo.setToolTip(tr("Chọn phím đang gán cho style khác thì phím đó chuyển sang style này"))
         current_hotkey = hotkey_of(preset)
         self.hotkey_combo.setCurrentIndex(0 if current_hotkey is None else self.hotkey_combo.findData(current_hotkey))
-        form.addRow("Phím tắt:", self.hotkey_combo)
+        form.addRow(tr("Phím tắt:"), self.hotkey_combo)
 
         self.font_combo = QFontComboBox()
         self.font_combo.setFontFilters(QFontComboBox.FontFilter.ScalableFonts)
@@ -322,9 +323,9 @@ class StyleEditDialog(QDialog):
         form.addRow("Font:", self.font_combo)
 
         size_row = QHBoxLayout()
-        self.apply_size_check = QCheckBox("Áp dụng cỡ chữ")
+        self.apply_size_check = QCheckBox(tr("Áp dụng cỡ chữ"))
         self.apply_size_check.setChecked(applies_font_size(preset))
-        self.apply_size_check.setToolTip("Tắt: style không đổi cỡ chữ, cỡ chữ tự co theo mask")
+        self.apply_size_check.setToolTip(tr("Tắt: style không đổi cỡ chữ, cỡ chữ tự co theo mask"))
         self.size_spin = QSpinBox()
         self.size_spin.setRange(1, 500)
         self.size_spin.setSuffix(" pt")
@@ -334,44 +335,44 @@ class StyleEditDialog(QDialog):
         size_row.addWidget(self.apply_size_check)
         size_row.addWidget(self.size_spin)
         size_row.addStretch()
-        form.addRow("Cỡ chữ:", size_row)
+        form.addRow(tr("Cỡ chữ:"), size_row)
 
         flags = QHBoxLayout()
-        self.bold_check = QCheckBox("Đậm")
-        self.italic_check = QCheckBox("Nghiêng")
-        self.underline_check = QCheckBox("Gạch chân")
-        self.vertical_check = QCheckBox("Chữ dọc")
+        self.bold_check = QCheckBox(tr("Đậm"))
+        self.italic_check = QCheckBox(tr("Nghiêng"))
+        self.underline_check = QCheckBox(tr("Gạch chân"))
+        self.vertical_check = QCheckBox(tr("Chữ dọc"))
         for check, key in ((self.bold_check, "font_bold"), (self.italic_check, "font_italic"),
                            (self.underline_check, "font_underline"), (self.vertical_check, "vertical_text")):
             check.setChecked(data[key])
             flags.addWidget(check)
-        form.addRow("Kiểu chữ:", flags)
+        form.addRow(tr("Kiểu chữ:"), flags)
 
         self.h_align_combo = QComboBox()
-        for value, label in (("left", "Trái"), ("center", "Giữa"), ("right", "Phải"), ("justify", "Đều hai bên")):
+        for value, label in (("left", tr("Trái")), ("center", tr("Giữa")), ("right", tr("Phải")), ("justify", tr("Đều hai bên"))):
             self.h_align_combo.addItem(label, value)
         self.h_align_combo.setCurrentIndex(max(0, self.h_align_combo.findData(data["h_align"])))
         self.v_align_combo = QComboBox()
-        for value, label in (("top", "Trên"), ("center", "Giữa"), ("bottom", "Dưới")):
+        for value, label in (("top", tr("Trên")), ("center", tr("Giữa")), ("bottom", tr("Dưới"))):
             self.v_align_combo.addItem(label, value)
         self.v_align_combo.setCurrentIndex(max(0, self.v_align_combo.findData(data["v_align"])))
         align_row = QHBoxLayout()
         align_row.addWidget(self.h_align_combo)
         align_row.addWidget(self.v_align_combo)
-        form.addRow("Căn ngang / dọc:", align_row)
+        form.addRow(tr("Căn ngang / dọc:"), align_row)
 
         self.text_color = ColorButton(data["text_color"])
-        form.addRow("Màu chữ:", self.text_color)
+        form.addRow(tr("Màu chữ:"), self.text_color)
 
         self.outline_check, self.outline_color, self.outline_size = self._effect_row(
-            form, "Viền", data["has_outline"], data["outline_color"], data["outline_thickness"], 50,
+            form, tr("Viền"), data["has_outline"], data["outline_color"], data["outline_thickness"], 50,
         )
         self.glow_check, self.glow_color, self.glow_size = self._effect_row(
             form, "Glow", data["has_glow"], data["glow_color"], data["glow_thickness"], 100,
         )
 
         bg_row = QHBoxLayout()
-        self.bg_transparent_check = QCheckBox("Trong suốt")
+        self.bg_transparent_check = QCheckBox(tr("Trong suốt"))
         self.bg_transparent_check.setChecked(data["bg_transparent"])
         self.bg_color = ColorButton(data["background_color"])
         self.bg_opacity = QSpinBox()
@@ -382,13 +383,13 @@ class StyleEditDialog(QDialog):
             bg_row.addWidget(widget)
         bg_row.addStretch()
         self.bg_transparent_check.toggled.connect(self._sync_background_enabled)
-        form.addRow("Nền:", bg_row)
+        form.addRow(tr("Nền:"), bg_row)
         self._sync_background_enabled()
 
-        self.preview = StyleTile("Văn bản mẫu", self.result_style(), size=QSize(300, 70))
+        self.preview = StyleTile(tr("Văn bản mẫu"), self.result_style(), size=QSize(300, 70))
         self.preview.setCursor(Qt.CursorShape.ArrowCursor)
         self.preview.setToolTip("")
-        form.addRow("Xem trước:", self.preview)
+        form.addRow(tr("Xem trước:"), self.preview)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self._accept)
@@ -410,7 +411,7 @@ class StyleEditDialog(QDialog):
     @staticmethod
     def _effect_row(form, label, enabled, color, size, maximum):
         row = QHBoxLayout()
-        check = QCheckBox("Bật")
+        check = QCheckBox(tr("Bật"))
         check.setChecked(enabled)
         button = ColorButton(color)
         spin = QSpinBox()
@@ -464,9 +465,9 @@ class StyleEditDialog(QDialog):
     def _accept(self):
         name = self.style_name()
         if not name:
-            QMessageBox.warning(self, "Style", "Hãy nhập tên style.")
+            QMessageBox.warning(self, "Style", tr("Hãy nhập tên style."))
             return
         if name != self._original_name and name in self._styles:
-            QMessageBox.warning(self, "Style", f"Đã có style tên “{name}”.")
+            QMessageBox.warning(self, "Style", tr("Đã có style tên “{0}”.").format(name))
             return
         self.accept()

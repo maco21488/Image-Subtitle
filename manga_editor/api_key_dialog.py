@@ -1,3 +1,4 @@
+from .i18n import tr
 from PyQt6.QtCore import Qt
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
@@ -22,13 +23,13 @@ from .api_keys import PROVIDERS, mask_key
 
 
 class ApiKeyManagerDialog(QDialog):
-    HEADERS = ["", "Tên key", "Project", "Key", "Hôm nay", "Tổng request", "Token", "Lỗi 429", "Dùng lần cuối"]
+    HEADERS = ["", tr("Tên key"), "Project", "Key", tr("Hôm nay"), tr("Tổng request"), "Token", tr("Lỗi 429"), tr("Dùng lần cuối")]
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.parent_window = parent
         self.store = parent.api_keys
-        self.setWindowTitle("Quản Lý API Keys")
+        self.setWindowTitle(tr("Quản Lý API Keys"))
         self.setModal(True)
         self.resize(900, 520)
         self._keys = []
@@ -59,18 +60,18 @@ class ApiKeyManagerDialog(QDialog):
 
         form = QFormLayout()
         self.name_edit = QLineEdit()
-        self.name_edit.setPlaceholderText("Ví dụ: Key chính, Key dự phòng 2")
-        form.addRow("Tên key:", self.name_edit)
+        self.name_edit.setPlaceholderText(tr("Ví dụ: Key chính, Key dự phòng 2"))
+        form.addRow(tr("Tên key:"), self.name_edit)
         self.project_edit = QLineEdit()
-        self.project_edit.setPlaceholderText("Tên project Google Cloud / AI Studio chứa key này")
+        self.project_edit.setPlaceholderText(tr("Tên project Google Cloud / AI Studio chứa key này"))
         form.addRow("Project:", self.project_edit)
 
         key_row = QHBoxLayout()
         self.key_edit = QLineEdit()
         self.key_edit.setEchoMode(QLineEdit.EchoMode.Password)
-        self.key_edit.setPlaceholderText("Dán API key tại đây")
+        self.key_edit.setPlaceholderText(tr("Dán API key tại đây"))
         key_row.addWidget(self.key_edit, 1)
-        self.show_key_check = QCheckBox("Hiện")
+        self.show_key_check = QCheckBox(tr("Hiện"))
         self.show_key_check.toggled.connect(
             lambda shown: self.key_edit.setEchoMode(
                 QLineEdit.EchoMode.Normal if shown else QLineEdit.EchoMode.Password
@@ -81,17 +82,17 @@ class ApiKeyManagerDialog(QDialog):
 
         self.limit_spin = QSpinBox()
         self.limit_spin.setRange(0, 1_000_000)
-        self.limit_spin.setSpecialValueText("Chưa rõ")
-        self.limit_spin.setSuffix(" request/ngày")
-        self.limit_spin.setToolTip("Hạn mức theo bảng quota của project; chỉ dùng để hiển thị còn bao nhiêu.")
-        form.addRow("Hạn mức:", self.limit_spin)
+        self.limit_spin.setSpecialValueText(tr("Chưa rõ"))
+        self.limit_spin.setSuffix(tr(" request/ngày"))
+        self.limit_spin.setToolTip(tr("Hạn mức theo bảng quota của project; chỉ dùng để hiển thị còn bao nhiêu."))
+        form.addRow(tr("Hạn mức:"), self.limit_spin)
         layout.addLayout(form)
 
         btn_row = QHBoxLayout()
-        self.btn_save = QPushButton("Lưu / Thêm key")
-        self.btn_set_active = QPushButton("Đặt làm key hiện tại")
-        self.btn_reset = QPushButton("Reset thống kê")
-        self.btn_remove = QPushButton("Xóa key")
+        self.btn_save = QPushButton(tr("Lưu / Thêm key"))
+        self.btn_set_active = QPushButton(tr("Đặt làm key hiện tại"))
+        self.btn_reset = QPushButton(tr("Reset thống kê"))
+        self.btn_remove = QPushButton(tr("Xóa key"))
         self.btn_remove.setStyleSheet("color: #e74c3c;")
         for button in (self.btn_save, self.btn_set_active, self.btn_reset, self.btn_remove):
             btn_row.addWidget(button)
@@ -99,8 +100,7 @@ class ApiKeyManagerDialog(QDialog):
         layout.addLayout(btn_row)
 
         note = QLabel(
-            "Số liệu là số request ứng dụng này đã gửi bằng từng key (Google không có API xem quota). "
-            "Quota ngày của Gemini reset lúc 0h giờ Thái Bình Dương (khoảng 14h-15h giờ Việt Nam)."
+            tr("Số liệu là số request ứng dụng này đã gửi bằng từng key (Google không có API xem quota). Quota ngày của Gemini reset lúc 0h giờ Thái Bình Dương (khoảng 14h-15h giờ Việt Nam).")
         )
         note.setWordWrap(True)
         note.setStyleSheet("color: #9aa0a6;")
@@ -111,7 +111,7 @@ class ApiKeyManagerDialog(QDialog):
 
         close_row = QHBoxLayout()
         close_row.addStretch()
-        self.btn_close = QPushButton("Đóng")
+        self.btn_close = QPushButton(tr("Đóng"))
         close_row.addWidget(self.btn_close)
         layout.addLayout(close_row)
 
@@ -144,20 +144,20 @@ class ApiKeyManagerDialog(QDialog):
             today = f"{info['today_requests']}/{info['daily_limit']}" if info["daily_limit"] else str(info["today_requests"])
             cells = [
                 "●" if key == active else "",
-                info["name"] or "(chưa đặt tên)",
+                info["name"] or tr("(chưa đặt tên)"),
                 info["project"],
                 mask_key(key),
                 today,
                 str(info["total_requests"]),
                 f"{info['total_tokens']:,}",
                 str(info["rate_limited"]),
-                info["last_used"] or "chưa dùng",
+                info["last_used"] or tr("chưa dùng"),
             ]
             for column, text in enumerate(cells):
                 item = QTableWidgetItem(text)
                 if column == 0:
                     item.setForeground(QColor("#2ecc71"))
-                    item.setToolTip("Key đang dùng")
+                    item.setToolTip(tr("Key đang dùng"))
                 if column == 4 and info["daily_limit"] and info["today_requests"] >= info["daily_limit"]:
                     item.setForeground(QColor("#e74c3c"))
                 if column == 7 and info["last_error"]:
@@ -170,7 +170,7 @@ class ApiKeyManagerDialog(QDialog):
             self.table.selectRow(self._keys.index(target))
         else:
             self._fill_form(None)
-        self._set_status(f"Đang có {len(self._keys)} key đã lưu")
+        self._set_status(tr("Đang có {0} key đã lưu").format(len(self._keys)))
 
     def _on_row_selected(self):
         rows = self.table.selectionModel().selectedRows()
@@ -197,7 +197,7 @@ class ApiKeyManagerDialog(QDialog):
         provider = self._provider()
         key = self.key_edit.text().strip()
         if not key:
-            self._set_status("API key trống", "#e67e22")
+            self._set_status(tr("API key trống"), "#e67e22")
             return
         is_new = key not in self.store.keys(provider)
         self.store.save(
@@ -209,20 +209,20 @@ class ApiKeyManagerDialog(QDialog):
         )
         self._reload_keys(select_key=key)
         self._set_status(
-            "Đã thêm key và đặt làm key hiện tại" if is_new else "Đã cập nhật thông tin key", "#2ecc71"
+            tr("Đã thêm key và đặt làm key hiện tại") if is_new else tr("Đã cập nhật thông tin key"), "#2ecc71"
         )
 
     def _set_active(self):
         key = self._selected_key() or self.key_edit.text().strip()
         if not key:
-            self._set_status("Chưa chọn key", "#e67e22")
+            self._set_status(tr("Chưa chọn key"), "#e67e22")
             return
         provider = self._provider()
         if key not in self.store.keys(provider):
             self.store.save(provider, key, self.name_edit.text(), self.project_edit.text(), self.limit_spin.value())
         self.store.set_active(provider, key)
         self._reload_keys(select_key=key)
-        self._set_status("Đã đổi key hiện tại", "#2ecc71")
+        self._set_status(tr("Đã đổi key hiện tại"), "#2ecc71")
 
     def _reset_usage(self):
         key = self._selected_key()
@@ -230,7 +230,7 @@ class ApiKeyManagerDialog(QDialog):
             return
         self.store.reset_usage(self._provider(), key)
         self._reload_keys(select_key=key)
-        self._set_status("Đã reset thống kê của key", "#e67e22")
+        self._set_status(tr("Đã reset thống kê của key"), "#e67e22")
 
     def _remove_key(self):
         key = self._selected_key()
@@ -238,11 +238,11 @@ class ApiKeyManagerDialog(QDialog):
             return
         label = self.store.label(self._provider(), key)
         reply = QMessageBox.question(
-            self, "Xóa key", f"Xóa key '{label}' cùng thống kê của nó?",
+            self, tr("Xóa key"), tr("Xóa key '{0}' cùng thống kê của nó?").format(label),
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
         self.store.remove(self._provider(), key)
         self._reload_keys()
-        self._set_status("Đã xóa key", "#e67e22")
+        self._set_status(tr("Đã xóa key"), "#e67e22")

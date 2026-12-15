@@ -1,3 +1,4 @@
+from .i18n import tr
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QScrollArea, QLabel, QSizePolicy, QMenu
 from PyQt6.QtGui import QPixmap, QColor, QAction
 from PyQt6.QtCore import Qt, pyqtSignal, QSize, QEvent, QTimer
@@ -243,7 +244,7 @@ class ThumbnailLabel(QLabel):
 
     def _show_context_menu(self, global_pos):
         menu = QMenu(self)
-        remove_action = QAction("Xóa trang", self)
+        remove_action = QAction(tr("Xóa trang"), self)
         remove_action.triggered.connect(lambda: self.remove_requested.emit(self.index))
         menu.addAction(remove_action)
         menu.exec(global_pos)

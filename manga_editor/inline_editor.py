@@ -5,6 +5,7 @@ Typing goes to a hidden QTextEdit whose document has exactly the layout the canv
 characters through that same layout, so what is clicked is what is seen at any zoom or rotation.
 """
 
+from .i18n import tr
 import time
 
 from PyQt6 import sip
@@ -156,7 +157,7 @@ class FormatToolbar(QWidget):
 
     def _on_color(self):
         current = self._current_format().foreground().color()
-        color = QColorDialog.getColor(current, self, "Chọn màu chữ")
+        color = QColorDialog.getColor(current, self, tr("Chọn màu chữ"))
         if color.isValid():
             fmt = QTextCharFormat()
             fmt.setForeground(color)

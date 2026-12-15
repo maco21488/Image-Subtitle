@@ -5,6 +5,7 @@ is cleaned in a square ROI (no down-scaling of the page), the ROI is reflection-
 of 8 and fed to a LaMa ONNX model with an `image` and a `mask` input.
 """
 
+from .i18n import tr
 import os
 import urllib.error
 import urllib.request
@@ -138,7 +139,7 @@ def download_lama(destination, progress=None):
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             if response.headers.get_content_type() == "text/html":
-                raise IOError("Hugging Face trả về trang web thay vì file model.")
+                raise IOError(tr("Hugging Face trả về trang web thay vì file model."))
             total = int(response.headers.get("Content-Length") or response.headers.get("X-Linked-Size") or 0)
             done = 0
             with open(temporary, "wb") as handle:
@@ -151,7 +152,7 @@ def download_lama(destination, progress=None):
                     if progress:
                         progress(done, total)
         if done == 0 or (total and done != total):
-            raise IOError(f"Tải model không đầy đủ ({done}/{total} byte).")
+            raise IOError(tr("Tải model không đầy đủ ({0}/{1} byte).").format(done, total))
         os.replace(temporary, destination)
     except (urllib.error.URLError, TimeoutError) as exc:
         raise IOError(str(exc)) from exc

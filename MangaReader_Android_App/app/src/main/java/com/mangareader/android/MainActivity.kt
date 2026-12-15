@@ -208,6 +208,11 @@ class MainActivity : AppCompatActivity() {
         fun getAppVersion(): String = installedVersion()
 
         @JavascriptInterface
+        fun setLanguage(code: String) {
+            preferences.edit().putString("language", if (code == "en") "en" else "vi").apply()
+        }
+
+        @JavascriptInterface
         fun checkUpdate() {
             // An exception escaping a thread kills the app; every failure is reported to the page instead.
             Thread {
@@ -861,6 +866,10 @@ class MainActivity : AppCompatActivity() {
         filePathCallback = null
     }
 
+    // The page picks the language and tells us through setLanguage; native toasts follow it.
+    private fun uiText(vietnamese: String, english: String): String =
+        if (preferences.getString("language", "vi") == "en") english else vietnamese
+
     private fun installedVersion(): String = try {
         packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
     } catch (_: Exception) {
@@ -875,7 +884,7 @@ class MainActivity : AppCompatActivity() {
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
             })
         } catch (_: Exception) {
-            Toast.makeText(this, "Không mở được trình cài đặt. Hãy tải APK thủ công từ trang GitHub.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, uiText("Không mở được trình cài đặt. Hãy tải APK thủ công từ trang GitHub.", "Could not open the installer. Download the APK manually from GitHub."), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1067,7 +1076,7 @@ class MainActivity : AppCompatActivity() {
             // Without this a renderer crash (usually out of memory) takes the whole app down; restart with a fresh WebView.
             @RequiresApi(Build.VERSION_CODES.O)
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                Toast.makeText(this@MainActivity, "Trang hiển thị bị lỗi bộ nhớ, đã tải lại ứng dụng.", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, uiText("Trang hiển thị bị lỗi bộ nhớ, đã tải lại ứng dụng.", "The page view ran out of memory, so the app was reloaded."), Toast.LENGTH_LONG).show()
                 recreate()
                 return true
             }
